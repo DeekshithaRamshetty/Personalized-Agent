@@ -35,7 +35,7 @@ async function checkUser() {
         
         if (data.status === 'existing_user_with_agents') {
             userData = data.user_data;
-            displayAgents(data.agents);
+            displayAgents(data.agents, data.has_more, data.total_agents, 1, Math.ceil(data.total_agents / 3));
             showStep('agentSelectionStep');
             setStatus(`Welcome back, ${username}! Select an agent or create new.`);
         } else if (data.status === 'existing_user_no_agents') {
@@ -80,13 +80,21 @@ async function createUser() {
     }
 }
 
-function displayAgents(agents) {
+let currentPage = 1;
+let totalPages = 1;
+let totalAgents = 0;
+
+function displayAgents(agents, hasMore = false, total = 0, currentPageNum = 1, totalPagesNum = 1) {
     const agentList = document.getElementById('agentList');
     agentList.innerHTML = '';
     
+    currentPage = currentPageNum;
+    totalPages = totalPagesNum;
+    totalAgents = total;
+    
     // Add title as in original logic
     const title = document.createElement('h4');
-    title.textContent = 'Existing agents:';
+    title.textContent = `Existing agents (${total}):`;
     title.style.color = '#000080';
     title.style.marginBottom = '10px';
     agentList.appendChild(title);
@@ -99,7 +107,8 @@ function displayAgents(agents) {
         div.style.alignItems = 'center';
         
         const nameSpan = document.createElement('span');
-        nameSpan.textContent = `${index + 1}. ${agent.name}`;
+        const globalIndex = (currentPage - 1) * 3 + index + 1;
+        nameSpan.textContent = `${globalIndex}. ${agent.name}`;
         nameSpan.onclick = () => selectAgent(agent.id);
         nameSpan.style.cursor = 'pointer';
         nameSpan.style.flex = '1';
@@ -119,6 +128,64 @@ function displayAgents(agents) {
         div.appendChild(deleteBtn);
         agentList.appendChild(div);
     });
+    
+    // Add pagination controls if more than 3 agents
+    if (totalPages > 1) {
+        const paginationDiv = document.createElement('div');
+        paginationDiv.style.display = 'flex';
+        paginationDiv.style.justifyContent = 'center';
+        paginationDiv.style.alignItems = 'center';
+        paginationDiv.style.gap = '10px';
+        paginationDiv.style.marginTop = '15px';
+        
+        // Previous button
+        const prevBtn = document.createElement('button');
+        prevBtn.textContent = '‹';
+        prevBtn.className = 'btn';
+        prevBtn.style.fontSize = '16px';
+        prevBtn.style.padding = '8px 12px';
+        prevBtn.disabled = currentPage === 1;
+        prevBtn.onclick = () => loadAgentPage(currentPage - 1);
+        paginationDiv.appendChild(prevBtn);
+        
+        // Page info
+        const pageInfo = document.createElement('span');
+        pageInfo.textContent = `${currentPage} / ${totalPages}`;
+        pageInfo.style.fontSize = '14px';
+        pageInfo.style.color = '#666';
+        paginationDiv.appendChild(pageInfo);
+        
+        // Next button
+        const nextBtn = document.createElement('button');
+        nextBtn.textContent = '›';
+        nextBtn.className = 'btn';
+        nextBtn.style.fontSize = '16px';
+        nextBtn.style.padding = '8px 12px';
+        nextBtn.disabled = currentPage === totalPages;
+        nextBtn.onclick = () => loadAgentPage(currentPage + 1);
+        paginationDiv.appendChild(nextBtn);
+        
+        agentList.appendChild(paginationDiv);
+    }
+}
+
+async function loadAgentPage(page) {
+    try {
+        const response = await fetch('/get_agents', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({page: page})
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            displayAgents(data.agents, data.has_more, data.total_agents, data.current_page, data.total_pages);
+        } else {
+            alert('Error loading agents: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Error loading agents: ' + error.message);
+    }
 }
 
 async function selectAgent(agentId) {
@@ -181,13 +248,17 @@ async function createAgent() {
 function startChat() {
     document.getElementById('setupSection').style.display = 'none';
     document.getElementById('chatSection').style.display = 'flex';
-    document.getElementById('sidebar').style.display = 'block';
+    const sidebar = document.getElementById('sidebar');
+    sidebar.style.display = 'block';
+    sidebar.classList.add('show');
     document.querySelector('.header').style.display = 'none';
     document.querySelector('.container').style.marginTop = '0';
-    document.getElementById('sidebar').style.top = '0';
-    document.getElementById('sidebar').style.height = '100vh';
-    document.querySelector('.main-content').style.marginLeft = '320px';
-    document.querySelector('.input-section').style.left = '320px';
+    
+    // Initialize sidebar in expanded state
+    const mainContent = document.querySelector('.main-content');
+    const inputSection = document.querySelector('.input-section');
+    mainContent.classList.add('sidebar-open');
+    
     document.getElementById('agentNameDisplay').textContent = agentData.agent_username;
     const displayName = userData.username.length > 12 ? userData.username.substring(0, 12) + '...' : userData.username;
     document.getElementById('userGreeting').textContent = `Hello ${displayName} 😊`;
@@ -609,4 +680,72 @@ function clearChatHighlights() {
     highlightedMessages.forEach(message => {
         message.classList.remove('highlight');
     });
+}
+
+let sidebarCollapsed = false;
+
+function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const mainContent = document.querySelector('.main-content');
+    const inputSection = document.querySelector('.input-section');
+    const toggleBtn = document.querySelector('.sidebar-toggle-btn i');
+    
+    sidebarCollapsed = !sidebarCollapsed;
+    
+    if (sidebarCollapsed) {
+        // Collapse sidebar
+        sidebar.classList.add('collapsed');
+        mainContent.classList.remove('sidebar-open');
+        mainContent.classList.add('sidebar-collapsed');
+        inputSection.classList.add('sidebar-collapsed');
+        inputSection.classList.remove('sidebar-hidden');
+        toggleBtn.className = 'fas fa-chevron-right';
+    } else {
+        // Expand sidebar
+        sidebar.classList.remove('collapsed');
+        mainContent.classList.add('sidebar-open');
+        mainContent.classList.remove('sidebar-collapsed');
+        inputSection.classList.remove('sidebar-collapsed');
+        inputSection.classList.remove('sidebar-hidden');
+        toggleBtn.className = 'fas fa-bars';
+    }
+}
+
+function logout() {
+    if (confirm('Are you sure you want to logout?')) {
+        // Clear all session data
+        userData = null;
+        agentData = null;
+        sessions = [];
+        currentSessionId = null;
+        sidebarCollapsed = false;
+        
+        // Reset UI to initial state
+        document.getElementById('setupSection').style.display = 'flex';
+        document.getElementById('chatSection').style.display = 'none';
+        document.getElementById('sidebar').style.display = 'none';
+        document.querySelector('.header').style.display = 'block';
+        document.querySelector('.container').style.marginTop = '80px';
+        document.querySelector('.main-content').classList.remove('sidebar-open', 'sidebar-collapsed');
+        document.querySelector('.input-section').classList.remove('sidebar-collapsed', 'sidebar-hidden');
+        
+        // Reset form
+        document.getElementById('username').value = '';
+        document.getElementById('age').value = '';
+        document.getElementById('gender').value = '';
+        document.getElementById('agentName').value = '';
+        document.getElementById('agentCharacter').value = '';
+        document.getElementById('modelName').value = 'small';
+        
+        // Show initial step
+        showStep('usernameStep');
+        setStatus('Enter your name to get started');
+        
+        // Clear chat display
+        document.getElementById('chatDisplay').innerHTML = '';
+        document.getElementById('messageInput').value = '';
+        
+        // Reload page to ensure clean state
+        window.location.reload();
+    }
 }

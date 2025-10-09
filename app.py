@@ -75,17 +75,23 @@ def initialize_agent():
                     'gender': gender[0]
                 }
                 
-                # Replicate fetch_existing_agents logic
-                cursor.execute('''SELECT agent_id, agent_name FROM agent_details WHERE user_id = ?''', (user_id,))
-                agents = cursor.fetchall()
+                # Replicate fetch_existing_agents logic with pagination
+                cursor.execute('''SELECT COUNT(*) FROM agent_details WHERE user_id = ?''', (user_id,))
+                total_agents = cursor.fetchone()[0]
                 
-                if agents:
+                if total_agents > 0:
+                    # Get first page of agents (limit 3)
+                    cursor.execute('''SELECT agent_id, agent_name FROM agent_details WHERE user_id = ? LIMIT 3''', (user_id,))
+                    agents = cursor.fetchall()
+                    
                     # Store user_data in session for later use
                     session['user_data'] = user_data
                     return jsonify({
                         'status': 'existing_user_with_agents',
                         'user_data': user_data,
-                        'agents': [{'id': a[0], 'name': a[1]} for a in agents]
+                        'agents': [{'id': a[0], 'name': a[1]} for a in agents],
+                        'total_agents': total_agents,
+                        'has_more': total_agents > 3
                     })
                 else:
                     # No agents found - need to create new agent
@@ -347,7 +353,7 @@ def chat():
             responses = [
                 f"Hey {user_data['username']}! How can I help you today?",
                 f"Hello {user_data['username']}! What would you like to know?",
-                f"Hi there! I'm {agent_data['agent_name']}, ready to assist you.",
+                f"Hi there! I'm {agent_data['agent_username']}, ready to assist you.",
                 f"Hey! Great to see you again. What can I do for you?"
             ]
             response = responses[hash(message) % len(responses)]
@@ -663,6 +669,43 @@ def delete_agent():
         
         return jsonify({'status': 'success'})
         
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/get_agents', methods=['POST'])
+def get_agents():
+    try:
+        data = request.json
+        page = data.get('page', 1)
+        per_page = 3
+        offset = (page - 1) * per_page
+        
+        user_data = session.get('user_data')
+        if not user_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Get total count
+            cursor.execute('''SELECT COUNT(*) FROM agent_details WHERE user_id = ?''', (user_data['user_id'],))
+            total_agents = cursor.fetchone()[0]
+            
+            # Get agents for current page
+            cursor.execute('''SELECT agent_id, agent_name FROM agent_details WHERE user_id = ? LIMIT ? OFFSET ?''', 
+                          (user_data['user_id'], per_page, offset))
+            agents = cursor.fetchall()
+            
+            total_pages = (total_agents + per_page - 1) // per_page
+            
+            return jsonify({
+                'agents': [{'id': a[0], 'name': a[1]} for a in agents],
+                'current_page': page,
+                'total_pages': total_pages,
+                'total_agents': total_agents,
+                'has_more': page < total_pages
+            })
+            
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

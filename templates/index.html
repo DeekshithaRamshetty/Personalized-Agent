@@ -32,6 +32,12 @@
                     <h3>Conversations</h3>
                     <div id="sessionList"></div>
                 </div>
+                <div class="sidebar-footer">
+                    <button class="logout-btn" onclick="logout()">
+                        <i class="fas fa-sign-out-alt"></i>
+                        <span class="btn-text">Logout</span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -143,9 +149,14 @@
             <div class="chat-section" id="chatSection">
                 <!-- Chat Header -->
                 <div class="chat-header">
-                    <div>
-                        <div class="chat-title">Chat with <span id="agentNameDisplay"></span></div>
-                        <div class="chat-subtitle">Your personal AI assistant</div>
+                    <div class="chat-header-left">
+                        <button class="sidebar-toggle-btn" onclick="toggleSidebar()">
+                            <i class="fas fa-bars"></i>
+                        </button>
+                        <div>
+                            <div class="chat-title">Chat with <span id="agentNameDisplay"></span></div>
+                            <div class="chat-subtitle">Your personal AI assistant</div>
+                        </div>
                     </div>
                     <div class="chat-actions">
                         <button class="chat-action-btn" onclick="toggleChatSearch()"><i class="fas fa-search"></i></button>
