@@ -1,0 +1,612 @@
+let userData = null;
+let agentData = null;
+let sessions = [];
+let currentSessionId = null;
+let sidebarOpen = true;
+
+function setStatus(message) {
+    document.getElementById('status').textContent = message;
+}
+
+function showStep(stepId) {
+    const steps = ['usernameStep', 'newUserStep', 'agentSelectionStep', 'createAgentStep'];
+    steps.forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+    });
+    document.getElementById(stepId).classList.remove('hidden');
+}
+
+async function checkUser() {
+    const username = document.getElementById('username').value.trim();
+    if (!username) {
+        alert('Please enter your name');
+        return;
+    }
+
+    setStatus('Checking user...');
+    try {
+        const response = await fetch('/initialize', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username})
+        });
+
+        const data = await response.json();
+        
+        if (data.status === 'existing_user_with_agents') {
+            userData = data.user_data;
+            displayAgents(data.agents);
+            showStep('agentSelectionStep');
+            setStatus(`Welcome back, ${username}! Select an agent or create new.`);
+        } else if (data.status === 'existing_user_no_agents') {
+            userData = data.user_data;
+            showStep('createAgentStep');
+            setStatus('No existing agents found. Creating a new agent.');
+        } else if (data.status === 'new_user') {
+            showStep('newUserStep');
+            setStatus('Username not found. Please provide additional details.');
+        }
+    } catch (error) {
+        setStatus('Error: ' + error.message);
+    }
+}
+
+async function createUser() {
+    const username = document.getElementById('username').value.trim();
+    const age = document.getElementById('age').value;
+    const gender = document.getElementById('gender').value;
+
+    if (!username || !age || !gender) {
+        alert('Please fill all fields');
+        return;
+    }
+
+    setStatus('Creating profile...');
+    try {
+        const response = await fetch('/create_user', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username, age, gender})
+        });
+
+        const data = await response.json();
+        if (data.status === 'success') {
+            userData = data.user_data;
+            showStep('createAgentStep');
+            setStatus('Profile created! Now create your agent');
+        }
+    } catch (error) {
+        setStatus('Error: ' + error.message);
+    }
+}
+
+function displayAgents(agents) {
+    const agentList = document.getElementById('agentList');
+    agentList.innerHTML = '';
+    
+    // Add title as in original logic
+    const title = document.createElement('h4');
+    title.textContent = 'Existing agents:';
+    title.style.color = '#000080';
+    title.style.marginBottom = '10px';
+    agentList.appendChild(title);
+    
+    agents.forEach((agent, index) => {
+        const div = document.createElement('div');
+        div.className = 'agent-item';
+        div.style.display = 'flex';
+        div.style.justifyContent = 'space-between';
+        div.style.alignItems = 'center';
+        
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = `${index + 1}. ${agent.name}`;
+        nameSpan.onclick = () => selectAgent(agent.id);
+        nameSpan.style.cursor = 'pointer';
+        nameSpan.style.flex = '1';
+        
+        const deleteBtn = document.createElement('button');
+        deleteBtn.textContent = 'Delete';
+        deleteBtn.className = 'btn';
+        deleteBtn.style.fontSize = '12px';
+        deleteBtn.style.padding = '5px 10px';
+        deleteBtn.style.marginLeft = '10px';
+        deleteBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteAgent(agent.id, agent.name);
+        };
+        
+        div.appendChild(nameSpan);
+        div.appendChild(deleteBtn);
+        agentList.appendChild(div);
+    });
+}
+
+async function selectAgent(agentId) {
+    setStatus('Loading agent...');
+    try {
+        const response = await fetch('/select_agent', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({agent_id: agentId, user_data: userData})
+        });
+
+        const data = await response.json();
+        if (data.status === 'success') {
+            agentData = data.agent_data;
+            startChat();
+        }
+    } catch (error) {
+        setStatus('Error: ' + error.message);
+    }
+}
+
+function showCreateAgent() {
+    showStep('createAgentStep');
+    setStatus('Creating a new agent.');
+}
+
+async function createAgent() {
+    const agentName = document.getElementById('agentName').value.trim();
+    const agentCharacter = document.getElementById('agentCharacter').value.trim();
+    const modelName = document.getElementById('modelName').value;
+
+    if (!agentName || !agentCharacter) {
+        alert('Please fill all fields');
+        return;
+    }
+
+    setStatus('Creating agent... This may take a moment');
+    try {
+        const response = await fetch('/create_agent', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                agent_name: agentName,
+                agent_character: agentCharacter,
+                model_name: modelName,
+                user_data: userData
+            })
+        });
+
+        const data = await response.json();
+        if (data.status === 'success') {
+            agentData = data.agent_data;
+            startChat();
+        }
+    } catch (error) {
+        setStatus('Error: ' + error.message);
+    }
+}
+
+function startChat() {
+    document.getElementById('setupSection').style.display = 'none';
+    document.getElementById('chatSection').style.display = 'flex';
+    document.getElementById('sidebar').style.display = 'block';
+    document.querySelector('.header').style.display = 'none';
+    document.querySelector('.container').style.marginTop = '0';
+    document.getElementById('sidebar').style.top = '0';
+    document.getElementById('sidebar').style.height = '100vh';
+    document.querySelector('.main-content').style.marginLeft = '320px';
+    document.querySelector('.input-section').style.left = '320px';
+    document.getElementById('agentNameDisplay').textContent = agentData.agent_username;
+    const displayName = userData.username.length > 12 ? userData.username.substring(0, 12) + '...' : userData.username;
+    document.getElementById('userGreeting').textContent = `Hello ${displayName} 😊`;
+    
+    // Clear chat and start fresh
+    document.getElementById('chatDisplay').innerHTML = '';
+    
+    // Add welcome message
+    addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+    
+    document.getElementById('messageInput').focus();
+    currentSessionId = null;
+    loadSessions();
+}
+
+function addMessage(sender, message) {
+    const chatDisplay = document.getElementById('chatDisplay');
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `message ${sender}`;
+    
+    const senderDiv = document.createElement('div');
+    senderDiv.className = 'message-sender';
+    senderDiv.textContent = sender === 'user' ? 'You' : (sender === 'agent' ? agentData.agent_username : 'System');
+    
+    const contentDiv = document.createElement('div');
+    contentDiv.className = 'message-content';
+    const formattedMessage = message.replace(/\\n/g, '\n');
+    contentDiv.innerHTML = marked.parse(formattedMessage);
+    
+    messageDiv.appendChild(senderDiv);
+    messageDiv.appendChild(contentDiv);
+    chatDisplay.appendChild(messageDiv);
+    
+    chatDisplay.scrollTop = chatDisplay.scrollHeight;
+}
+
+async function sendMessage() {
+    const messageInput = document.getElementById('messageInput');
+    const message = messageInput.value.trim();
+    
+    if (!message) return;
+    
+    messageInput.value = '';
+    addMessage('user', message);
+    
+    // Show loading
+    addMessage('system', 'Thinking...');
+    
+    try {
+        const response = await fetch('/chat', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({message})
+        });
+
+        const data = await response.json();
+        
+        // Remove loading message
+        const chatDisplay = document.getElementById('chatDisplay');
+        chatDisplay.removeChild(chatDisplay.lastChild);
+        
+        if (data.response) {
+            addMessage('agent', data.response);
+            // Update current session ID and reload sessions
+            if (data.session_id && data.session_id !== currentSessionId) {
+                currentSessionId = data.session_id;
+                loadSessions();
+            }
+        } else {
+            addMessage('system', 'Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        // Remove loading message
+        const chatDisplay = document.getElementById('chatDisplay');
+        chatDisplay.removeChild(chatDisplay.lastChild);
+        addMessage('system', 'Error: ' + error.message);
+    }
+}
+
+function handleKeyPress(event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage();
+    }
+}
+
+async function loadSessions() {
+    try {
+        const response = await fetch('/sessions');
+        const data = await response.json();
+        if (data.sessions) {
+            sessions = data.sessions;
+            displaySessions();
+        }
+    } catch (error) {
+        console.error('Error loading sessions:', error);
+    }
+}
+
+function displaySessions(filteredSessions = null) {
+    const sessionList = document.getElementById('sessionList');
+    sessionList.innerHTML = '';
+    
+    const sessionsToShow = filteredSessions || sessions;
+    
+    sessionsToShow.forEach(session => {
+        const div = document.createElement('div');
+        div.className = `session-item ${session.session_id === currentSessionId ? 'active' : ''}`;
+        div.style.display = 'flex';
+        div.style.justifyContent = 'space-between';
+        div.style.alignItems = 'center';
+        
+        const textSpan = document.createElement('span');
+        const pinnedIcon = session.pinned ? '📌 ' : '';
+        textSpan.textContent = pinnedIcon + (session.preview || session.session_name);
+        textSpan.onclick = () => loadSession(session.session_id);
+        textSpan.style.cursor = 'pointer';
+        textSpan.style.flex = '1';
+        
+        const menuBtn = document.createElement('button');
+        menuBtn.textContent = '⋮';
+        menuBtn.style.background = 'none';
+        menuBtn.style.border = 'none';
+        menuBtn.style.fontSize = '16px';
+        menuBtn.style.cursor = 'pointer';
+        menuBtn.style.padding = '5px';
+        menuBtn.onclick = (e) => {
+            e.stopPropagation();
+            showSessionMenu(e, session);
+        };
+        
+        div.appendChild(textSpan);
+        div.appendChild(menuBtn);
+        sessionList.appendChild(div);
+    });
+}
+
+function filterSessions() {
+    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    
+    if (!searchTerm) {
+        displaySessions();
+        return;
+    }
+    
+    const filteredSessions = sessions.filter(session => {
+        const sessionName = (session.preview || session.session_name).toLowerCase();
+        return sessionName.includes(searchTerm);
+    });
+    
+    displaySessions(filteredSessions);
+}
+
+function showSessionMenu(event, session) {
+    // Close any existing menus
+    const existingMenus = document.querySelectorAll('.session-menu.show');
+    existingMenus.forEach(menu => menu.classList.remove('show'));
+    
+    const menu = document.createElement('div');
+    menu.className = 'session-menu';
+    
+    const pinnedCount = sessions.filter(s => s.pinned).length;
+    const pinOption = session.pinned 
+        ? {text: 'Unpin', icon: 'fas fa-thumbtack', action: () => unpinSession(session), class: 'pin'}
+        : pinnedCount < 3 
+            ? {text: 'Pin to top', icon: 'fas fa-thumbtack', action: () => pinSession(session), class: 'pin'}
+            : null;
+    
+    const options = [
+        {text: 'Rename', icon: 'fas fa-edit', action: () => renameSession(session), class: 'rename'},
+        pinOption,
+        {divider: true},
+        {text: 'Delete', icon: 'fas fa-trash', action: () => deleteSession(session), class: 'delete'}
+    ].filter(option => option !== null);
+    
+    options.forEach(option => {
+        if (option.divider) {
+            const divider = document.createElement('div');
+            divider.className = 'menu-divider';
+            menu.appendChild(divider);
+        } else {
+            const item = document.createElement('div');
+            item.className = `menu-item ${option.class}`;
+            item.innerHTML = `<i class="${option.icon}"></i><span>${option.text}</span>`;
+            item.onclick = (e) => {
+                e.stopPropagation();
+                option.action();
+                menu.classList.remove('show');
+                setTimeout(() => menu.remove(), 200);
+            };
+            menu.appendChild(item);
+        }
+    });
+    
+    // Position menu relative to the button
+    const buttonRect = event.target.getBoundingClientRect();
+    menu.style.position = 'fixed';
+    menu.style.left = (buttonRect.left - 10) + 'px';
+    menu.style.top = (buttonRect.bottom + 5) + 'px';
+    
+    document.body.appendChild(menu);
+    
+    // Show menu with animation
+    setTimeout(() => menu.classList.add('show'), 10);
+    
+    // Close menu when clicking outside
+    setTimeout(() => {
+        document.addEventListener('click', function closeMenu(e) {
+            if (!menu.contains(e.target)) {
+                menu.classList.remove('show');
+                setTimeout(() => {
+                    if (document.body.contains(menu)) {
+                        document.body.removeChild(menu);
+                    }
+                }, 200);
+                document.removeEventListener('click', closeMenu);
+            }
+        });
+    }, 100);
+}
+
+async function renameSession(session) {
+    const newName = prompt('Enter new name:', session.session_name);
+    if (newName && newName !== session.session_name) {
+        try {
+            const response = await fetch('/rename_session', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({session_id: session.session_id, new_name: newName})
+            });
+            
+            const result = await response.json();
+            if (response.ok && result.status === 'success') {
+                loadSessions();
+            } else {
+                alert('Error renaming session: ' + (result.error || 'Unknown error'));
+            }
+        } catch (error) {
+            alert('Error renaming session: ' + error.message);
+        }
+    }
+}
+
+async function pinSession(session) {
+    try {
+        const response = await fetch('/pin_session', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({session_id: session.session_id})
+        });
+        
+        const result = await response.json();
+        if (response.ok && result.status === 'success') {
+            loadSessions();
+        } else {
+            alert('Error pinning session: ' + (result.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Error pinning session: ' + error.message);
+    }
+}
+
+async function unpinSession(session) {
+    try {
+        const response = await fetch('/unpin_session', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({session_id: session.session_id})
+        });
+        
+        const result = await response.json();
+        if (response.ok && result.status === 'success') {
+            loadSessions();
+        } else {
+            alert('Error unpinning session: ' + (result.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Error unpinning session: ' + error.message);
+    }
+}
+
+async function deleteSession(session) {
+    if (confirm('Are you sure you want to delete this conversation?')) {
+        try {
+            const response = await fetch('/delete_session', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({session_id: session.session_id})
+            });
+            if (response.ok) {
+                if (currentSessionId === session.session_id) {
+                    startNewChat();
+                }
+                loadSessions();
+            }
+        } catch (error) {
+            alert('Error deleting session: ' + error.message);
+        }
+    }
+}
+
+async function loadSession(sessionId) {
+    try {
+        const response = await fetch('/load_session', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({session_id: sessionId})
+        });
+
+        const data = await response.json();
+        if (data.history) {
+            currentSessionId = sessionId;
+            document.getElementById('chatDisplay').innerHTML = '';
+            
+            data.history.forEach(msg => {
+                addMessage(msg.role, msg.message);
+            });
+            
+            displaySessions();
+        }
+    } catch (error) {
+        console.error('Error loading session:', error);
+    }
+}
+
+async function startNewChat() {
+    let retries = 3;
+    while (retries > 0) {
+        try {
+            const response = await fetch('/clear_session', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'}
+            });
+            
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+            
+            currentSessionId = null;
+            document.getElementById('chatDisplay').innerHTML = '';
+            addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+            displaySessions();
+            return;
+        } catch (error) {
+            retries--;
+            if (retries === 0) {
+                console.error('Error starting new chat:', error);
+                currentSessionId = null;
+                document.getElementById('chatDisplay').innerHTML = '';
+                addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+                displaySessions();
+            } else {
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+        }
+    }
+}
+
+async function deleteAgent(agentId, agentName) {
+    if (confirm(`Are you sure you want to delete agent "${agentName}"? This will delete all associated chat history.`)) {
+        try {
+            const response = await fetch('/delete_agent', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({agent_id: agentId})
+            });
+
+            const data = await response.json();
+            if (data.status === 'success') {
+                location.reload();
+            } else {
+                alert('Error deleting agent: ' + (data.error || 'Unknown error'));
+            }
+        } catch (error) {
+            alert('Error deleting agent: ' + error.message);
+        }
+    }
+}
+
+function toggleChatSearch() {
+    const searchContainer = document.getElementById('chatSearchContainer');
+    const searchInput = document.getElementById('chatSearchInput');
+    
+    if (searchContainer.style.display === 'none') {
+        searchContainer.style.display = 'flex';
+        searchInput.focus();
+    } else {
+        closeChatSearch();
+    }
+}
+
+function closeChatSearch() {
+    const searchContainer = document.getElementById('chatSearchContainer');
+    const searchInput = document.getElementById('chatSearchInput');
+    
+    searchContainer.style.display = 'none';
+    searchInput.value = '';
+    clearChatHighlights();
+}
+
+function searchInChat() {
+    const searchTerm = document.getElementById('chatSearchInput').value.toLowerCase().trim();
+    const messages = document.querySelectorAll('.message');
+    
+    clearChatHighlights();
+    
+    if (!searchTerm) return;
+    
+    messages.forEach(message => {
+        const messageContent = message.querySelector('.message-content');
+        if (messageContent && messageContent.textContent.toLowerCase().includes(searchTerm)) {
+            message.classList.add('highlight');
+        }
+    });
+}
+
+function clearChatHighlights() {
+    const highlightedMessages = document.querySelectorAll('.message.highlight');
+    highlightedMessages.forEach(message => {
+        message.classList.remove('highlight');
+    });
+}

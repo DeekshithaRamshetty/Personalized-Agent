@@ -1,0 +1,1480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personalized AI Agent</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: white;
+            color: #333;
+        }
+
+        :root {
+            --primary: #7c3aed;
+            --primary-dark: #6d28d9;
+            --primary-light: #8b5cf6;
+            --secondary: #06b6d4;
+            --accent: #f59e0b;
+            --text-dark: #1e293b;
+            --text-light: #64748b;
+            --bg-light: #f8fafc;
+            --bg-white: #ffffff;
+            --border: #e2e8f0;
+            --shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            --shadow-lg: 0 20px 40px -10px rgba(0, 0, 0, 0.15), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            --radius: 12px;
+            --radius-lg: 16px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .header {
+            background: #4682b4;
+            color: white;
+            padding: 20px 0;
+            text-align: center;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+
+        .container {
+            display: flex;
+            max-width: 100%;
+            margin: 0 auto;
+            padding: 0;
+            height: 100vh;
+            margin-top: 80px;
+        }
+
+        .setup-page {
+            background: white;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 2000;
+        }
+
+        .setup-container {
+            width: 100%;
+            max-width: 480px;
+            background-color: var(--bg-white);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-lg);
+            overflow: hidden;
+            animation: fadeInUp 0.6s ease-out;
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .setup-header {
+            padding: 40px 40px 30px;
+            text-align: center;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+            color: white;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .setup-header::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 0 0 50% 50%;
+            z-index: 0;
+        }
+
+        .ai-icon {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            margin: 0 auto 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            color: white;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            position: relative;
+            z-index: 1;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.3); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(255, 255, 255, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+        }
+
+        .setup-title {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .setup-subtitle {
+            font-size: 16px;
+            opacity: 0.9;
+            font-weight: 400;
+            position: relative;
+            z-index: 1;
+        }
+
+        .setup-content {
+            padding: 40px;
+        }
+
+        .sidebar {
+            width: 320px;
+            background: white;
+            border-radius: 0;
+            box-shadow: none;
+            border-right: 1px solid #e9ecef;
+            padding: 0;
+            overflow: hidden;
+            display: none;
+            height: calc(100vh - 80px);
+            position: fixed;
+            top: 80px;
+            left: 0;
+            transition: width 0.3s ease, padding 0.3s ease;
+            overflow-x: hidden;
+        }
+
+
+
+
+
+        .sidebar-content {
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+            opacity: 1;
+            visibility: visible;
+            min-width: 210px;
+        }
+
+
+
+        .agent-name {
+            padding: 30px 20px 10px;
+            font-size: 20px;
+            font-weight: 700;
+            color: #333;
+            text-align: center;
+        }
+
+        .user-greeting {
+            padding: 40px 20px 15px;
+            font-size: 18px;
+            font-weight: 600;
+            color: #6a11cb;
+            text-align: center;
+        }
+
+        .divider-line {
+            height: 1px;
+            background-color: #e9ecef;
+            margin: 25px 0 0;
+        }
+
+        .new-chat-section {
+            position: relative;
+        }
+
+
+
+        .sidebar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .sidebar::-webkit-scrollbar-track {
+            background: white;
+        }
+
+        .sidebar::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 3px;
+        }
+
+        .sidebar::-webkit-scrollbar-thumb:hover {
+            background: #666;
+        }
+
+        .main-content {
+            flex: 1;
+            padding: 20px;
+            margin-left: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: visible;
+        }
+
+        .session-item {
+            padding: 12px 15px;
+            margin-bottom: 8px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 14px;
+        }
+
+        .session-item:hover {
+            background-color: #e9ecef;
+        }
+
+        .session-item.active {
+            background-color: #e3f2fd;
+            color: #1976d2;
+            font-weight: 500;
+        }
+
+        .session-item.active button {
+            color: white;
+        }
+
+        .new-chat-btn {
+            margin: 20px 15px;
+            padding: 12px 15px;
+            background-color: #6a11cb;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+            flex: none;
+            width: calc(100% - 30px);
+        }
+
+        .new-chat-btn:hover {
+            background-color: #5a0db8;
+            transform: translateY(-2px);
+        }
+
+        .new-chat-btn i {
+            margin-right: 8px;
+        }
+
+        .search-container {
+            margin: 0 20px 15px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 10px 15px;
+            border: 1px solid #e9ecef;
+            border-radius: 10px;
+            font-size: 14px;
+            background: white;
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: #6a11cb;
+            box-shadow: 0 0 0 2px rgba(106, 17, 203, 0.1);
+        }
+
+        .sessions-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0 15px 20px;
+            max-height: 400px;
+        }
+
+        .sessions-container h3 {
+            padding: 15px 0 10px;
+            font-size: 14px;
+            color: #6c757d;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .sessions-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .sessions-container::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        .sessions-container::-webkit-scrollbar-thumb {
+            background: #c5c5c5;
+            border-radius: 10px;
+        }
+
+        .sessions-container::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--text-dark);
+        }
+
+        .input-container {
+            position: relative;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 16px 20px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            font-size: 16px;
+            outline: none;
+            transition: var(--transition);
+            background: var(--bg-light);
+        }
+
+        .form-input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
+            background: var(--bg-white);
+        }
+
+        .input-icon {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-light);
+        }
+
+        .continue-btn {
+            width: 100%;
+            padding: 16px 20px;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+            color: white;
+            border: none;
+            border-radius: var(--radius);
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 10px;
+            box-shadow: 0 4px 12px rgba(124, 58, 237, 0.3);
+        }
+
+        .continue-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 15px rgba(124, 58, 237, 0.4);
+        }
+
+        .continue-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn {
+            background: var(--primary);
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--radius);
+            cursor: pointer;
+            font-weight: 600;
+            margin: 5px;
+            transition: var(--transition);
+        }
+
+        .btn:hover {
+            background: var(--primary-dark);
+            transform: translateY(-1px);
+        }
+
+        .status {
+            color: var(--primary);
+            font-weight: 600;
+            margin: 15px 0;
+            text-align: center;
+        }
+
+        .chat-section {
+            background: none;
+            border: none;
+            border-radius: 0;
+            padding: 0;
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            height: calc(100vh - 80px);
+        }
+
+        .chat-header {
+            padding: 20px 25px;
+            border-bottom: 1px solid #e9ecef;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background-color: white;
+        }
+
+        .chat-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #212529;
+        }
+
+        .chat-subtitle {
+            font-size: 14px;
+            color: #6c757d;
+            margin-top: 3px;
+        }
+
+        .chat-actions {
+            display: flex;
+            gap: 15px;
+        }
+
+        .chat-action-btn {
+            background: none;
+            border: none;
+            color: #6c757d;
+            font-size: 18px;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        .chat-action-btn:hover {
+            color: #495057;
+        }
+
+        .chat-search-container {
+            padding: 15px 25px;
+            border-bottom: 1px solid #e9ecef;
+            background-color: #f8f9fa;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .chat-search-input {
+            flex: 1;
+            padding: 10px 15px;
+            border: 1px solid #e9ecef;
+            border-radius: 20px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .chat-search-input:focus {
+            border-color: #6a11cb;
+            box-shadow: 0 0 0 2px rgba(106, 17, 203, 0.1);
+        }
+
+        .chat-search-close {
+            background: none;
+            border: none;
+            color: #6c757d;
+            font-size: 16px;
+            cursor: pointer;
+            padding: 5px;
+        }
+
+        .message.highlight {
+            background-color: #fff3cd !important;
+            border: 2px solid #ffc107 !important;
+        }
+
+        /* Add this to ensure white background */
+        .message.agent {
+            background-color: white !important;
+            background: white !important;
+        }
+
+        .message.bot {
+            background-color: white !important;
+            background: white !important;
+        }
+
+        /* Also ensure messages container background stays light */
+        .chat-display {
+            background-color: #f8f9fa !important;
+        }
+
+        .chat-display {
+            flex: 1;
+            overflow-y: auto;
+            padding: 25px;
+            background-color: #f8f9fa;
+        }
+
+        .message {
+            max-width: 80%;
+            margin-bottom: 20px;
+            padding: 15px 20px;
+            border-radius: 18px;
+            line-height: 1.5;
+            position: relative;
+        }
+
+        .message.user {
+            background-color: #6a11cb;
+            color: white;
+            margin-left: auto;
+            border-bottom-right-radius: 5px;
+        }
+
+        .message.agent {
+            background-color: white;
+            color: #212529;
+            border: 1px solid #e9ecef;
+            border-bottom-left-radius: 5px;
+        }
+
+        .message-sender {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .message-content {
+            font-size: 15px;
+        }
+
+        .chat-display::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .chat-display::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        .chat-display::-webkit-scrollbar-thumb {
+            background: #c5c5c5;
+            border-radius: 10px;
+        }
+
+        .chat-display::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+
+        .input-section {
+            position: fixed;
+            bottom: 0;
+            left: 320px;
+            right: 0;
+            padding: 20px 25px;
+            border-top: 1px solid #e9ecef;
+            display: flex;
+            align-items: center;
+            background-color: white;
+        }
+
+
+
+        .message-input {
+            flex: 1;
+            padding: 15px 20px;
+            border: 1px solid #e9ecef;
+            border-radius: 30px;
+            font-size: 15px;
+            outline: none;
+            transition: all 0.3s;
+            font-family: inherit;
+            resize: none;
+        }
+
+        .message-input:focus {
+            border-color: #6a11cb;
+            box-shadow: 0 0 0 2px rgba(106, 17, 203, 0.1);
+        }
+
+        .send-btn {
+            background-color: #6a11cb;
+            color: white;
+            border: none;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            margin-left: 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+
+        .send-btn:hover {
+            background-color: #5a0db8;
+            transform: scale(1.05);
+        }
+
+        .input-hint {
+            font-size: 12px;
+            color: #6c757d;
+            margin-top: 8px;
+            text-align: center;
+            background-color: white;
+            padding-bottom: 10px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .agent-list {
+            margin: 20px 0;
+        }
+
+        .agent-item {
+            background: var(--bg-light);
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: var(--radius);
+            cursor: pointer;
+            border: 2px solid var(--border);
+            transition: var(--transition);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .agent-item:hover {
+            border-color: var(--primary);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+
+        .loading {
+            text-align: center;
+            color: #4480ad;
+            font-style: italic;
+        }
+
+
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Personalized AI Agent</h1>
+    </div>
+
+    <div class="container">
+        <!-- Sidebar -->
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-content" id="sidebarContent">
+                <div class="user-greeting" id="userGreeting">Hello</div>
+                <div class="divider-line"></div>
+                <div class="new-chat-section">
+                    <button class="new-chat-btn" onclick="startNewChat()">
+                        <i class="fas fa-plus"></i>
+                        <span class="btn-text">New Chat</span>
+                    </button>
+                </div>
+                <div class="search-container">
+                    <input type="text" class="search-input" id="searchInput" placeholder="Search conversations..." oninput="filterSessions()">
+                </div>
+                <div class="sessions-container">
+                    <h3>Conversations</h3>
+                    <div id="sessionList"></div>
+                </div>
+
+            </div>
+        </div>
+
+
+        
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- Setup Section -->
+            <div class="setup-page" id="setupSection">
+                <div class="setup-container">
+                    <div class="setup-header">
+                        <div class="ai-icon">
+                            <i class="fas fa-robot"></i>
+                        </div>
+                        <h1 class="setup-title">Personalized AI Agent</h1>
+                        <p class="setup-subtitle">Let's get to know you better</p>
+                    </div>
+                    
+                    <div class="setup-content">
+                        <!-- Username Input -->
+                        <div id="usernameStep">
+                            <div class="form-group">
+                                <label class="form-label">Enter your name:</label>
+                                <div class="input-container">
+                                    <input type="text" class="form-input" id="username" placeholder="Your name" autocomplete="off">
+                                    <i class="fas fa-user input-icon"></i>
+                                </div>
+                            </div>
+                            <button class="continue-btn" onclick="checkUser()">
+                                Continue
+                                <i class="fas fa-arrow-right"></i>
+                            </button>
+                        </div>
+
+                        <!-- New User Form -->
+                        <div id="newUserStep" class="hidden">
+                            <div class="form-group">
+                                <label class="form-label">Age:</label>
+                                <div class="input-container">
+                                    <input type="number" class="form-input" id="age" placeholder="Your age">
+                                    <i class="fas fa-calendar input-icon"></i>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Gender:</label>
+                                <div class="input-container">
+                                    <select class="form-input" id="gender">
+                                        <option value="">Select gender</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                    <i class="fas fa-user-friends input-icon"></i>
+                                </div>
+                            </div>
+                            <button class="continue-btn" onclick="createUser()">
+                                Create Profile
+                                <i class="fas fa-arrow-right"></i>
+                            </button>
+                        </div>
+
+                        <!-- Agent Selection -->
+                        <div id="agentSelectionStep" class="hidden">
+                            <div id="agentList" class="agent-list"></div>
+                            <p style="color: var(--text-light); margin: 15px 0; text-align: center;">Select an existing agent or create a new one:</p>
+                            <button class="continue-btn" onclick="showCreateAgent()">
+                                Create New Agent
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+
+                        <!-- Create Agent Form -->
+                        <div id="createAgentStep" class="hidden">
+                            <div class="form-group">
+                                <label class="form-label">Agent Name:</label>
+                                <div class="input-container">
+                                    <input type="text" class="form-input" id="agentName" placeholder="e.g., Fitness Trainer">
+                                    <i class="fas fa-robot input-icon"></i>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Agent Character:</label>
+                                <div class="input-container">
+                                    <input type="text" class="form-input" id="agentCharacter" placeholder="e.g., A helpful fitness expert">
+                                    <i class="fas fa-user-tie input-icon"></i>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Model Size:</label>
+                                <div class="input-container">
+                                    <select class="form-input" id="modelName">
+                                        <option value="small">Small (Fast)</option>
+                                        <option value="medium">Medium (Balanced)</option>
+                                        <option value="large">Large (Best Quality)</option>
+                                    </select>
+                                    <i class="fas fa-cog input-icon"></i>
+                                </div>
+                            </div>
+                            <button class="continue-btn" onclick="createAgent()">
+                                Create Agent
+                                <i class="fas fa-magic"></i>
+                            </button>
+                        </div>
+                        
+                        <div class="status" id="status">Enter your name to get started</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Section -->
+            <div class="chat-section" id="chatSection">
+                <!-- Chat Header -->
+                <div class="chat-header">
+                    <div>
+                        <div class="chat-title">Chat with <span id="agentNameDisplay"></span></div>
+                        <div class="chat-subtitle">Your personal AI assistant</div>
+                    </div>
+                    <div class="chat-actions">
+                        <button class="chat-action-btn" onclick="toggleChatSearch()"><i class="fas fa-search"></i></button>
+                        <button class="chat-action-btn"><i class="fas fa-ellipsis-v"></i></button>
+                    </div>
+                </div>
+                
+                <!-- Chat Search Bar -->
+                <div class="chat-search-container" id="chatSearchContainer" style="display: none;">
+                    <input type="text" class="chat-search-input" id="chatSearchInput" placeholder="Search in conversation..." oninput="searchInChat()">
+                    <button class="chat-search-close" onclick="closeChatSearch()"><i class="fas fa-times"></i></button>
+                </div>
+                
+                <!-- Messages Container -->
+                <div class="chat-display" id="chatDisplay"></div>
+                
+                <!-- Input Area -->
+                <div class="input-section">
+                    <input type="text" class="message-input" id="messageInput" placeholder="Type your message..." onkeypress="handleKeyPress(event)">
+                    <button class="send-btn" onclick="sendMessage()">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+                <div class="input-hint">Shift+Enter for new line, Enter to send</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let userData = null;
+        let agentData = null;
+        let sessions = [];
+        let currentSessionId = null;
+        let sidebarOpen = true;
+
+        function setStatus(message) {
+            document.getElementById('status').textContent = message;
+        }
+
+        function showStep(stepId) {
+            const steps = ['usernameStep', 'newUserStep', 'agentSelectionStep', 'createAgentStep'];
+            steps.forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(stepId).classList.remove('hidden');
+        }
+
+        async function checkUser() {
+            const username = document.getElementById('username').value.trim();
+            if (!username) {
+                alert('Please enter your name');
+                return;
+            }
+
+            setStatus('Checking user...');
+            try {
+                const response = await fetch('/initialize', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username})
+                });
+
+                const data = await response.json();
+                
+                if (data.status === 'existing_user_with_agents') {
+                    userData = data.user_data;
+                    displayAgents(data.agents);
+                    showStep('agentSelectionStep');
+                    setStatus(`Welcome back, ${username}! Select an agent or create new.`);
+                } else if (data.status === 'existing_user_no_agents') {
+                    userData = data.user_data;
+                    showStep('createAgentStep');
+                    setStatus('No existing agents found. Creating a new agent.');
+                } else if (data.status === 'new_user') {
+                    showStep('newUserStep');
+                    setStatus('Username not found. Please provide additional details.');
+                }
+            } catch (error) {
+                setStatus('Error: ' + error.message);
+            }
+        }
+
+        async function createUser() {
+            const username = document.getElementById('username').value.trim();
+            const age = document.getElementById('age').value;
+            const gender = document.getElementById('gender').value;
+
+            if (!username || !age || !gender) {
+                alert('Please fill all fields');
+                return;
+            }
+
+            setStatus('Creating profile...');
+            try {
+                const response = await fetch('/create_user', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username, age, gender})
+                });
+
+                const data = await response.json();
+                if (data.status === 'success') {
+                    userData = data.user_data;
+                    showStep('createAgentStep');
+                    setStatus('Profile created! Now create your agent');
+                }
+            } catch (error) {
+                setStatus('Error: ' + error.message);
+            }
+        }
+
+        function displayAgents(agents) {
+            const agentList = document.getElementById('agentList');
+            agentList.innerHTML = '';
+            
+            // Add title as in original logic
+            const title = document.createElement('h4');
+            title.textContent = 'Existing agents:';
+            title.style.color = '#000080';
+            title.style.marginBottom = '10px';
+            agentList.appendChild(title);
+            
+            agents.forEach((agent, index) => {
+                const div = document.createElement('div');
+                div.className = 'agent-item';
+                div.style.display = 'flex';
+                div.style.justifyContent = 'space-between';
+                div.style.alignItems = 'center';
+                
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = `${index + 1}. ${agent.name}`;
+                nameSpan.onclick = () => selectAgent(agent.id);
+                nameSpan.style.cursor = 'pointer';
+                nameSpan.style.flex = '1';
+                
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.className = 'btn';
+                deleteBtn.style.fontSize = '12px';
+                deleteBtn.style.padding = '5px 10px';
+                deleteBtn.style.marginLeft = '10px';
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteAgent(agent.id, agent.name);
+                };
+                
+                div.appendChild(nameSpan);
+                div.appendChild(deleteBtn);
+                agentList.appendChild(div);
+            });
+        }
+
+        async function selectAgent(agentId) {
+            setStatus('Loading agent...');
+            try {
+                const response = await fetch('/select_agent', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({agent_id: agentId, user_data: userData})
+                });
+
+                const data = await response.json();
+                if (data.status === 'success') {
+                    agentData = data.agent_data;
+                    startChat();
+                }
+            } catch (error) {
+                setStatus('Error: ' + error.message);
+            }
+        }
+
+        function showCreateAgent() {
+            showStep('createAgentStep');
+            setStatus('Creating a new agent.');
+        }
+
+        async function createAgent() {
+            const agentName = document.getElementById('agentName').value.trim();
+            const agentCharacter = document.getElementById('agentCharacter').value.trim();
+            const modelName = document.getElementById('modelName').value;
+
+            if (!agentName || !agentCharacter) {
+                alert('Please fill all fields');
+                return;
+            }
+
+            setStatus('Creating agent... This may take a moment');
+            try {
+                const response = await fetch('/create_agent', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        agent_name: agentName,
+                        agent_character: agentCharacter,
+                        model_name: modelName,
+                        user_data: userData
+                    })
+                });
+
+                const data = await response.json();
+                if (data.status === 'success') {
+                    agentData = data.agent_data;
+                    startChat();
+                }
+            } catch (error) {
+                setStatus('Error: ' + error.message);
+            }
+        }
+
+        function startChat() {
+            document.getElementById('setupSection').style.display = 'none';
+            document.getElementById('chatSection').style.display = 'flex';
+            document.getElementById('sidebar').style.display = 'block';
+            document.querySelector('.header').style.display = 'none';
+            document.querySelector('.container').style.marginTop = '0';
+            document.getElementById('sidebar').style.top = '0';
+            document.getElementById('sidebar').style.height = '100vh';
+            document.querySelector('.main-content').style.marginLeft = '320px';
+            document.querySelector('.input-section').style.left = '320px';
+            document.getElementById('agentNameDisplay').textContent = agentData.agent_username;
+            const displayName = userData.username.length > 12 ? userData.username.substring(0, 12) + '...' : userData.username;
+            document.getElementById('userGreeting').textContent = `Hello ${displayName} 😊`;
+            
+            // Clear chat and start fresh
+            document.getElementById('chatDisplay').innerHTML = '';
+            
+            // Add welcome message
+            addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+            
+
+            
+            document.getElementById('messageInput').focus();
+            currentSessionId = null;
+            loadSessions();
+        }
+        
+
+
+
+
+        function addMessage(sender, message) {
+            const chatDisplay = document.getElementById('chatDisplay');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${sender}`;
+            
+            const senderDiv = document.createElement('div');
+            senderDiv.className = 'message-sender';
+            senderDiv.textContent = sender === 'user' ? 'You' : (sender === 'agent' ? agentData.agent_username : 'System');
+            
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            const formattedMessage = message.replace(/\\n/g, '\n');
+            contentDiv.innerHTML = marked.parse(formattedMessage);
+            
+            messageDiv.appendChild(senderDiv);
+            messageDiv.appendChild(contentDiv);
+            chatDisplay.appendChild(messageDiv);
+            
+            chatDisplay.scrollTop = chatDisplay.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const message = messageInput.value.trim();
+            
+            if (!message) return;
+            
+            messageInput.value = '';
+            addMessage('user', message);
+            
+            // Show loading
+            addMessage('system', 'Thinking...');
+            
+            try {
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({message})
+                });
+
+                const data = await response.json();
+                
+                // Remove loading message
+                const chatDisplay = document.getElementById('chatDisplay');
+                chatDisplay.removeChild(chatDisplay.lastChild);
+                
+                if (data.response) {
+                    addMessage('agent', data.response);
+                    // Update current session ID and reload sessions
+                    if (data.session_id && data.session_id !== currentSessionId) {
+                        currentSessionId = data.session_id;
+                        loadSessions();
+                    }
+                } else {
+                    addMessage('system', 'Error: ' + (data.error || 'Unknown error'));
+                }
+            } catch (error) {
+                // Remove loading message
+                const chatDisplay = document.getElementById('chatDisplay');
+                chatDisplay.removeChild(chatDisplay.lastChild);
+                addMessage('system', 'Error: ' + error.message);
+            }
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+
+        async function loadSessions() {
+            try {
+                const response = await fetch('/sessions');
+                const data = await response.json();
+                if (data.sessions) {
+                    sessions = data.sessions;
+                    displaySessions();
+                }
+            } catch (error) {
+                console.error('Error loading sessions:', error);
+            }
+        }
+
+        function displaySessions(filteredSessions = null) {
+            const sessionList = document.getElementById('sessionList');
+            sessionList.innerHTML = '';
+            
+            const sessionsToShow = filteredSessions || sessions;
+            
+            sessionsToShow.forEach(session => {
+                const div = document.createElement('div');
+                div.className = `session-item ${session.session_id === currentSessionId ? 'active' : ''}`;
+                div.style.display = 'flex';
+                div.style.justifyContent = 'space-between';
+                div.style.alignItems = 'center';
+                
+                const textSpan = document.createElement('span');
+                const pinnedIcon = session.pinned ? '📌 ' : '';
+                textSpan.textContent = pinnedIcon + (session.preview || session.session_name);
+                textSpan.onclick = () => loadSession(session.session_id);
+                textSpan.style.cursor = 'pointer';
+                textSpan.style.flex = '1';
+                
+                const menuBtn = document.createElement('button');
+                menuBtn.textContent = '⋮';
+                menuBtn.style.background = 'none';
+                menuBtn.style.border = 'none';
+                menuBtn.style.fontSize = '16px';
+                menuBtn.style.cursor = 'pointer';
+                menuBtn.style.padding = '5px';
+                menuBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    showSessionMenu(e, session);
+                };
+                
+                div.appendChild(textSpan);
+                div.appendChild(menuBtn);
+                sessionList.appendChild(div);
+            });
+        }
+        
+        function filterSessions() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            
+            if (!searchTerm) {
+                displaySessions();
+                return;
+            }
+            
+            const filteredSessions = sessions.filter(session => {
+                const sessionName = (session.preview || session.session_name).toLowerCase();
+                return sessionName.includes(searchTerm);
+            });
+            
+            displaySessions(filteredSessions);
+        }
+        
+        function showSessionMenu(event, session) {
+            const menu = document.createElement('div');
+            menu.style.position = 'absolute';
+            menu.style.background = 'white';
+            menu.style.border = '1px solid #000080';
+            menu.style.borderRadius = '5px';
+            menu.style.padding = '5px';
+            menu.style.zIndex = '1000';
+            menu.style.left = event.pageX + 'px';
+            menu.style.top = event.pageY + 'px';
+            
+            const pinnedCount = sessions.filter(s => s.pinned).length;
+            const pinOption = session.pinned 
+                ? {text: 'Unpin', action: () => unpinSession(session)}
+                : pinnedCount < 3 
+                    ? {text: 'Pin to top', action: () => pinSession(session)}
+                    : null;
+            
+            const options = [
+                {text: 'Rename', action: () => renameSession(session)},
+                pinOption,
+                {text: 'Delete', action: () => deleteSession(session)}
+            ].filter(option => option !== null);
+            
+            options.forEach(option => {
+                const item = document.createElement('div');
+                item.textContent = option.text;
+                item.style.padding = '8px 12px';
+                item.style.cursor = 'pointer';
+                item.style.borderRadius = '3px';
+                item.onmouseover = () => item.style.background = '#f0f0f0';
+                item.onmouseout = () => item.style.background = 'white';
+                item.onclick = () => {
+                    option.action();
+                    document.body.removeChild(menu);
+                };
+                menu.appendChild(item);
+            });
+            
+            document.body.appendChild(menu);
+            
+            setTimeout(() => {
+                document.addEventListener('click', function closeMenu() {
+                    if (document.body.contains(menu)) {
+                        document.body.removeChild(menu);
+                    }
+                    document.removeEventListener('click', closeMenu);
+                });
+            }, 100);
+        }
+        
+        async function renameSession(session) {
+            const newName = prompt('Enter new name:', session.session_name);
+            if (newName && newName !== session.session_name) {
+                try {
+                    const response = await fetch('/rename_session', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({session_id: session.session_id, new_name: newName})
+                    });
+                    
+                    const result = await response.json();
+                    if (response.ok && result.status === 'success') {
+                        // Reload sessions from database to get updated data
+                        loadSessions();
+                    } else {
+                        alert('Error renaming session: ' + (result.error || 'Unknown error'));
+                    }
+                } catch (error) {
+                    alert('Error renaming session: ' + error.message);
+                }
+            }
+        }
+        
+        async function pinSession(session) {
+            try {
+                const response = await fetch('/pin_session', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({session_id: session.session_id})
+                });
+                
+                const result = await response.json();
+                if (response.ok && result.status === 'success') {
+                    loadSessions();
+                } else {
+                    alert('Error pinning session: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error pinning session: ' + error.message);
+            }
+        }
+        
+        async function unpinSession(session) {
+            try {
+                const response = await fetch('/unpin_session', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({session_id: session.session_id})
+                });
+                
+                const result = await response.json();
+                if (response.ok && result.status === 'success') {
+                    loadSessions();
+                } else {
+                    alert('Error unpinning session: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error unpinning session: ' + error.message);
+            }
+        }
+        
+        async function deleteSession(session) {
+            if (confirm('Are you sure you want to delete this conversation?')) {
+                try {
+                    const response = await fetch('/delete_session', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({session_id: session.session_id})
+                    });
+                    if (response.ok) {
+                        if (currentSessionId === session.session_id) {
+                            startNewChat();
+                        }
+                        loadSessions();
+                    }
+                } catch (error) {
+                    alert('Error deleting session: ' + error.message);
+                }
+            }
+        }
+
+        async function loadSession(sessionId) {
+            try {
+                const response = await fetch('/load_session', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({session_id: sessionId})
+                });
+
+                const data = await response.json();
+                if (data.history) {
+                    currentSessionId = sessionId;
+                    document.getElementById('chatDisplay').innerHTML = '';
+                    
+                    data.history.forEach(msg => {
+                        addMessage(msg.role, msg.message);
+                    });
+                    
+                    displaySessions();
+                }
+            } catch (error) {
+                console.error('Error loading session:', error);
+            }
+        }
+
+        async function startNewChat() {
+            let retries = 3;
+            while (retries > 0) {
+                try {
+                    // Clear current session on backend
+                    const response = await fetch('/clear_session', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                    
+                    // Reset frontend state
+                    currentSessionId = null;
+                    document.getElementById('chatDisplay').innerHTML = '';
+                    addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+                    displaySessions();
+                    return;
+                } catch (error) {
+                    retries--;
+                    if (retries === 0) {
+                        console.error('Error starting new chat:', error);
+                        // Reset frontend anyway
+                        currentSessionId = null;
+                        document.getElementById('chatDisplay').innerHTML = '';
+                        addMessage('agent', `Hello ${userData.username}! I'm ${agentData.agent_username}, your personalized AI assistant. How can I help you today?`);
+                        displaySessions();
+                    } else {
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                    }
+                }
+            }
+        }
+
+        async function deleteAgent(agentId, agentName) {
+            if (confirm(`Are you sure you want to delete agent "${agentName}"? This will delete all associated chat history.`)) {
+                try {
+                    const response = await fetch('/delete_agent', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({agent_id: agentId})
+                    });
+
+                    const data = await response.json();
+                    if (data.status === 'success') {
+                        // Refresh the page to show updated agent list
+                        location.reload();
+                    } else {
+                        alert('Error deleting agent: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (error) {
+                    alert('Error deleting agent: ' + error.message);
+                }
+            }
+        }
+
+        function toggleChatSearch() {
+            const searchContainer = document.getElementById('chatSearchContainer');
+            const searchInput = document.getElementById('chatSearchInput');
+            
+            if (searchContainer.style.display === 'none') {
+                searchContainer.style.display = 'flex';
+                searchInput.focus();
+            } else {
+                closeChatSearch();
+            }
+        }
+
+        function closeChatSearch() {
+            const searchContainer = document.getElementById('chatSearchContainer');
+            const searchInput = document.getElementById('chatSearchInput');
+            
+            searchContainer.style.display = 'none';
+            searchInput.value = '';
+            clearChatHighlights();
+        }
+
+        function searchInChat() {
+            const searchTerm = document.getElementById('chatSearchInput').value.toLowerCase().trim();
+            const messages = document.querySelectorAll('.message');
+            
+            clearChatHighlights();
+            
+            if (!searchTerm) return;
+            
+            messages.forEach(message => {
+                const messageContent = message.querySelector('.message-content');
+                if (messageContent && messageContent.textContent.toLowerCase().includes(searchTerm)) {
+                    message.classList.add('highlight');
+                }
+            });
+        }
+
+        function clearChatHighlights() {
+            const highlightedMessages = document.querySelectorAll('.message.highlight');
+            highlightedMessages.forEach(message => {
+                message.classList.remove('highlight');
+            });
+        }
+    </script>
+</body>
+</html>

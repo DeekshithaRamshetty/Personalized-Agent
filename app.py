@@ -1,0 +1,670 @@
+from flask import Flask, render_template, request, jsonify, session
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), 'AI agents from natural language'))
+
+from utils.datapushing import DataPusher
+from LLM.ollama_t5 import get_agent_character, get_agent_response
+import sqlite3
+import json
+import ast
+import threading
+import re
+import time
+from contextlib import contextmanager
+
+app = Flask(__name__)
+app.secret_key = 'your-secret-key-here'
+
+# Database connection helper
+@contextmanager
+def get_db_connection(db_path="DB/users.db", timeout=30):
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path, timeout=timeout)
+        conn.execute('PRAGMA journal_mode=WAL;')
+        conn.execute('PRAGMA synchronous=NORMAL;')
+        conn.execute('PRAGMA cache_size=10000;')
+        conn.execute('PRAGMA temp_store=MEMORY;')
+        yield conn
+    except sqlite3.OperationalError as e:
+        if conn:
+            conn.rollback()
+        raise e
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        raise e
+    finally:
+        if conn:
+            conn.close()
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+@app.route('/initialize', methods=['POST'])
+def initialize_agent():
+    try:
+        data = request.json
+        username = data.get('username')
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''CREATE TABLE IF NOT EXISTS user_persona (
+                                user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                username TEXT,
+                                age INTEGER,
+                                gender TEXT
+                            )''')
+            cursor.execute('''SELECT user_id FROM user_persona WHERE LOWER(username) = LOWER(?)''', (username,))
+            result = cursor.fetchone()
+            
+            if result:
+                # User exists - get complete user data exactly as in signup()
+                cursor.execute('''SELECT age FROM user_persona WHERE LOWER(username) = LOWER(?)''', (username,))
+                age = cursor.fetchone()
+                cursor.execute('''SELECT gender FROM user_persona WHERE LOWER(username) = LOWER(?)''', (username,))
+                gender = cursor.fetchone()
+                user_id = result[0]
+                
+                user_data = {
+                    'username': username,
+                    'user_id': user_id,
+                    'age': age[0],
+                    'gender': gender[0]
+                }
+                
+                # Replicate fetch_existing_agents logic
+                cursor.execute('''SELECT agent_id, agent_name FROM agent_details WHERE user_id = ?''', (user_id,))
+                agents = cursor.fetchall()
+                
+                if agents:
+                    # Store user_data in session for later use
+                    session['user_data'] = user_data
+                    return jsonify({
+                        'status': 'existing_user_with_agents',
+                        'user_data': user_data,
+                        'agents': [{'id': a[0], 'name': a[1]} for a in agents]
+                    })
+                else:
+                    # No agents found - need to create new agent
+                    session['user_data'] = user_data
+                    return jsonify({
+                        'status': 'existing_user_no_agents', 
+                        'user_data': user_data
+                    })
+            else:
+                # New user - need additional details
+                return jsonify({'status': 'new_user'})
+            
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/create_user', methods=['POST'])
+def create_user():
+    try:
+        data = request.json
+        # Replicate the new user creation logic from signup()
+        user_data = {
+            'username': data['username'],
+            'age': int(data['age']),
+            'gender': data['gender']
+        }
+        
+        # Don't save to DB yet - just store in session
+        # The original logic creates agent first, then saves everything together
+        session['user_data'] = user_data
+        return jsonify({'status': 'success', 'user_data': user_data})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/create_agent', methods=['POST'])
+def create_agent():
+    try:
+        data = request.json
+        user_data = session.get('user_data')
+        
+        if not user_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        # User provides: agent_name, agent_character, model_name
+        # AI will generate: agent_username, agent_characteristics
+        agent_data = {
+            'agent_name': data['agent_name'],
+            'agent_character': data['agent_character'],
+            'model_name': data['model_name']
+        }
+        
+        # Generate agent characteristics using the same prompt as in original
+        prompt = f"""
+        You are a persona/character generator, you will be provided with several parameters with which you need to develop a character.
+        User Persona : {user_data}
+        Agent Persona : {agent_data}
+
+        Instructions:
+        1. You need to develop a characteristics for a character.
+        2. Provide a characteristics of a character who would suit best for helping or assisting the user with provided "User Persona" for a character with provided "Agent Persona".
+        3. You also need to provide a name for that character based on the same parameter.
+        4. You need to provide me the output in the following JSON format:
+            {{
+                "character" : <appropriate_name>,
+                "characteristics" :[<characteristics_1>,<characteristics_2>,<characteristics_3>......<characteristics_n>]
+            }}
+        Strictly provide output in JSON format
+        """
+        
+        agent_char = get_agent_character(prompt, agent_data['model_name'])
+        agent_data['agent_username'] = agent_char.character      # AI-generated username for display
+        agent_data['agent_characteristics'] = agent_char.characteristics  # AI-generated characteristics
+        
+        # Save everything to database using our connection manager
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # If new user, save user data first
+            if 'user_id' not in user_data:
+                cursor.execute('''INSERT INTO user_persona (username, age, gender) VALUES (?, ?, ?)''',
+                              (user_data['username'], user_data['age'], user_data['gender']))
+                user_id = cursor.lastrowid
+                user_data['user_id'] = user_id
+                session['user_data'] = user_data
+            
+            # Create agent_details table if not exists
+            cursor.execute('''CREATE TABLE IF NOT EXISTS agent_details (
+                                agent_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                user_id INTEGER,
+                                agent_character TEXT,
+                                agent_name TEXT,
+                                agent_username TEXT,
+                                agent_characteristics TEXT,
+                                model_name TEXT
+                            )''')
+            
+            # Add agent_username column if it doesn't exist
+            cursor.execute("PRAGMA table_info(agent_details)")
+            columns = [column[1] for column in cursor.fetchall()]
+            if 'agent_username' not in columns:
+                cursor.execute('''ALTER TABLE agent_details ADD COLUMN agent_username TEXT''')
+            
+            # Save agent data
+            cursor.execute('''INSERT INTO agent_details (user_id, agent_character, agent_name, agent_username, agent_characteristics, model_name) 
+                             VALUES (?, ?, ?, ?, ?, ?)''',
+                          (user_data['user_id'], data['agent_character'], data['agent_name'], 
+                           agent_data['agent_username'], str(agent_data['agent_characteristics']), data['model_name']))
+            agent_id = cursor.lastrowid
+            # Update composite_agent_id
+            cursor.execute('''UPDATE agent_details SET composite_agent_id = ? WHERE agent_id = ?''',
+                          (f"{user_data['user_id']}_{agent_id}", agent_id))
+            agent_data['agent_id'] = agent_id
+            conn.commit()
+        
+        session['agent_data'] = agent_data
+        # Clear any existing session for new agent
+        session.pop('current_session_id', None)
+        return jsonify({'status': 'success', 'agent_data': agent_data})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/select_agent', methods=['POST'])
+def select_agent():
+    try:
+        data = request.json
+        agent_id = data['agent_id']
+        user_data = session.get('user_data')
+        
+        if not user_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT agent_id, user_id, agent_character, agent_name, agent_username, agent_characteristics, model_name FROM agent_details WHERE agent_id = ?''', (agent_id,))
+            agent_row = cursor.fetchone()
+            
+            if agent_row:
+                # Build agent_data exactly as in the original logic
+                agent_data = {
+                    "agent_id": agent_row[0],
+                    "user_id": agent_row[1],
+                    "agent_character": agent_row[2],
+                    "agent_name": agent_row[3],
+                    "agent_username": agent_row[4] if agent_row[4] else agent_row[3],  # Use agent_username from DB or fallback to agent_name
+                    "agent_characteristics": agent_row[5],
+                    "model_name": agent_row[6]
+                }
+                session['agent_data'] = agent_data
+                # Clear any existing session when selecting different agent
+                session.pop('current_session_id', None)
+                return jsonify({'status': 'success', 'agent_data': agent_data})
+            else:
+                return jsonify({'error': 'Agent not found'}), 404
+            
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/chat', methods=['POST'])
+def chat():
+    try:
+        data = request.json
+        message = data['message']
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        user_id = user_data['user_id']
+        agent_id = agent_data['agent_id']
+        
+        # Get current session or create new one when user first interacts with agent
+        session_id = session.get('current_session_id')
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Add _id column to existing table if it doesn't exist
+            cursor.execute("PRAGMA table_info(chat_history)")
+            columns = [column[1] for column in cursor.fetchall()]
+            if '_id' not in columns:
+                cursor.execute('''ALTER TABLE chat_history ADD COLUMN _id TEXT''')
+                # Update existing records with composite _id
+                cursor.execute('''UPDATE chat_history SET _id = user_id || '_' || agent_id || '_' || session_id WHERE _id IS NULL''')
+                conn.commit()
+            
+            # Create tables if not exist
+            cursor.execute('''CREATE TABLE IF NOT EXISTS sessions (
+                                session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                user_id INTEGER,
+                                agent_id INTEGER,
+                                session_name TEXT,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                                pinned INTEGER DEFAULT 0
+                            )''')
+            
+            cursor.execute('''CREATE TABLE IF NOT EXISTS chat_history (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                session_id INTEGER,
+                                role TEXT,
+                                message TEXT,
+                                user_id INTEGER,
+                                agent_id INTEGER,
+                                session_name TEXT,
+                                composite_id TEXT UNIQUE,
+                                _id TEXT,
+                                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                            )''')
+            
+            if not session_id:
+                # Create new session with first message as name
+                session_name = message[:50] + '...' if len(message) > 50 else message
+                cursor.execute('''INSERT INTO sessions (user_id, agent_id, session_name) VALUES (?, ?, ?)''',
+                              (user_id, agent_id, session_name))
+                session_id = cursor.lastrowid
+                # Update composite_session_id
+                cursor.execute('''UPDATE sessions SET composite_session_id = ? WHERE session_id = ?''',
+                              (f"{user_id}_{agent_id}_{session_id}", session_id))
+                session['current_session_id'] = session_id
+            else:
+                # Get existing session name
+                cursor.execute('''SELECT session_name FROM sessions WHERE session_id = ?''', (session_id,))
+                result = cursor.fetchone()
+                session_name = result[0] if result else f"Chat with {agent_data['agent_username']}"
+            
+            # Save user message
+            cursor.execute('''INSERT INTO chat_history (session_id, role, message, user_id, agent_id, session_name) VALUES (?, ?, ?, ?, ?, ?)''',
+                          (session_id, "user", message, user_id, agent_id, session_name))
+            record_id = cursor.lastrowid
+            composite_id = f"{user_id}_{agent_id}_{session_id}_{record_id}"
+            cursor.execute('''UPDATE chat_history SET composite_id = ?, _id = ? WHERE id = ?''',
+                          (composite_id, composite_id, record_id))
+            conn.commit()
+        
+        # Check for simple patterns
+        greeting_patterns = [
+            r'^(hi|hello|hey|hiya|sup|yo)\s*[!.]*$',
+            r'^(good\s+(morning|afternoon|evening|night))\s*[!.]*$',
+            r'^(how\s+(are\s+you|r\s+u))\s*[?!.]*$',
+            r'^(what\s*up|whats\s*up|wassup)\s*[?!.]*$'
+        ]
+        
+        thank_you_patterns = [
+            r'^(thank\s*you|thanks|thx|ty)\s*[!.]*$',
+            r'^(thank\s*you\s+(so\s+)?much)\s*[!.]*$',
+            r'^(appreciate\s+it|appreciated)\s*[!.]*$'
+        ]
+        
+        goodbye_patterns = [
+            r'^(bye|goodbye|see\s+ya|see\s+you|cya|later)\s*[!.]*$',
+            r'^(good\s*bye|take\s+care|catch\s+you\s+later)\s*[!.]*$',
+            r'^(gotta\s+go|have\s+to\s+go|gtg)\s*[!.]*$'
+        ]
+        
+        message_lower = message.lower().strip()
+        
+        if any(re.match(pattern, message_lower) for pattern in greeting_patterns):
+            responses = [
+                f"Hey {user_data['username']}! How can I help you today?",
+                f"Hello {user_data['username']}! What would you like to know?",
+                f"Hi there! I'm {agent_data['agent_name']}, ready to assist you.",
+                f"Hey! Great to see you again. What can I do for you?"
+            ]
+            response = responses[hash(message) % len(responses)]
+        elif any(re.match(pattern, message_lower) for pattern in thank_you_patterns):
+            responses = [
+                f"You're welcome, {user_data['username']}! Happy to help.",
+                "Glad I could assist you!",
+                "Anytime! Feel free to ask if you need anything else.",
+                "My pleasure! Let me know if there's anything else."
+            ]
+            response = responses[hash(message) % len(responses)]
+        elif any(re.match(pattern, message_lower) for pattern in goodbye_patterns):
+            responses = [
+                f"Goodbye, {user_data['username']}! Take care!",
+                "See you later! Have a great day!",
+                "Bye! Feel free to come back anytime.",
+                "Take care! I'll be here when you need me."
+            ]
+            response = responses[hash(message) % len(responses)]
+        else:
+            response = None
+        
+        if response:
+            time.sleep(1)  # Add delay to simulate processing
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''INSERT INTO chat_history (session_id, role, message, user_id, agent_id, session_name) VALUES (?, ?, ?, ?, ?, ?)''',
+                              (session_id, "bot", response, user_id, agent_id, session_name))
+                record_id = cursor.lastrowid
+                composite_id = f"{user_id}_{agent_id}_{session_id}_{record_id}"
+                cursor.execute('''UPDATE chat_history SET composite_id = ?, _id = ? WHERE id = ?''',
+                              (composite_id, composite_id, record_id))
+                conn.commit()
+            
+            return jsonify({
+                'response': response,
+                'agent_name': agent_data['agent_username'],
+                'session_id': session_id
+            })
+        
+        # Get chat history
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT role, message FROM chat_history WHERE session_id = ? ORDER BY timestamp''', (session_id,))
+            chat_history = [{'role': row[0], 'message': row[1]} for row in cursor.fetchall()]
+        
+        # Prepare characteristics with flattening
+        try:
+            characteristics_list = ast.literal_eval(agent_data['agent_characteristics'])
+        except:
+            characteristics_list = [agent_data['agent_characteristics']]
+        
+        # Flatten characteristics to handle nested lists
+        flat_characteristics = []
+        for item in characteristics_list:
+            if isinstance(item, list):
+                flat_characteristics.extend(item)
+            else:
+                flat_characteristics.append(item)
+        
+        characteristics_str = "\n        ".join(map(str, flat_characteristics))
+        
+        # Build context
+        history_context = ""
+        if len(chat_history) > 1:
+            history_context = "\n\nPrevious conversation context:\n"
+            for msg in chat_history[:-1]:
+                history_context += f"{msg['role'].title()}: {msg['message']}\n"
+        
+        prompt = f"""
+    You are a helpful assistant with the name {agent_data['agent_username']}
+    and your characteristics are as follows:
+        {characteristics_str}
+    
+    You are helping a user with these details:
+        User's Name: {user_data['username']}
+        User's Age: {user_data['age']}
+        User's Gender: {user_data['gender']}
+    {history_context}
+    
+    RESPONSE FORMAT:
+    - Provide clear, structured answers using Markdown formatting
+    - Use bullet points and headings where appropriate
+    - Make headings bold using **text**
+    - Keep responses concise and helpful
+    - Avoid long unnecessary explanations
+    
+    Based on the conversation history and user context, answer the following question:
+
+    {message}
+    """
+        
+        # Get response
+        response = get_agent_response(prompt, agent_data['model_name'])
+        
+        # Save bot response directly
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''INSERT INTO chat_history (session_id, role, message, user_id, agent_id, session_name) VALUES (?, ?, ?, ?, ?, ?)''',
+                          (session_id, "bot", response, user_id, agent_id, session_name))
+            record_id = cursor.lastrowid
+            composite_id = f"{user_id}_{agent_id}_{session_id}_{record_id}"
+            cursor.execute('''UPDATE chat_history SET composite_id = ?, _id = ? WHERE id = ?''',
+                          (composite_id, composite_id, record_id))
+            conn.commit()
+        
+        return jsonify({
+            'response': response,
+            'agent_name': agent_data['agent_username'],
+            'session_id': session_id
+        })
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/history')
+def get_history():
+    try:
+        user_data = session.get('user_data')
+        if not user_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        session_id = session.get('current_session_id')
+        if not session_id:
+            return jsonify({'error': 'No active session'}), 401
+            
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT role, message FROM chat_history WHERE session_id = ? ORDER BY timestamp''', (session_id,))
+            history = [{'role': row[0], 'message': row[1]} for row in cursor.fetchall()]
+        
+        return jsonify({'history': history})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/sessions')
+def get_sessions():
+    try:
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            # Add pinned column if it doesn't exist
+            cursor.execute("PRAGMA table_info(sessions)")
+            columns = [column[1] for column in cursor.fetchall()]
+            if 'pinned' not in columns:
+                cursor.execute('''ALTER TABLE sessions ADD COLUMN pinned INTEGER DEFAULT 0''')
+                conn.commit()
+            
+            cursor.execute('''SELECT s.session_id, s.session_name, s.created_at, s.pinned,
+                                     (SELECT ch.message FROM chat_history ch 
+                                      WHERE ch.session_id = s.session_id AND ch.role = 'user' 
+                                      ORDER BY ch.timestamp LIMIT 1) as first_message
+                              FROM sessions s
+                              WHERE s.user_id = ? AND s.agent_id = ? 
+                              ORDER BY s.pinned DESC, s.created_at DESC LIMIT 10''', 
+                          (user_data['user_id'], agent_data['agent_id']))
+            sessions = cursor.fetchall()
+            
+            return jsonify({
+                'sessions': [{
+                    'session_id': s[0], 
+                    'session_name': s[1], 
+                    'created_at': s[2],
+                    'pinned': bool(s[3]),
+                    'preview': s[1]
+                } for s in sessions]
+            })
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/load_session', methods=['POST'])
+def load_session():
+    try:
+        data = request.json
+        session_id = data['session_id']
+        
+        # Update current session
+        session['current_session_id'] = session_id
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT role, message FROM chat_history WHERE session_id = ? ORDER BY timestamp''', (session_id,))
+            history = [{'role': row[0], 'message': row[1]} for row in cursor.fetchall()]
+        
+        return jsonify({'history': history})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/rename_session', methods=['POST'])
+def rename_session():
+    try:
+        data = request.json
+        session_id = data['session_id']
+        new_name = data['new_name']
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''UPDATE sessions SET session_name = ? WHERE session_id = ?''', 
+                          (new_name, session_id))
+            conn.commit()
+        
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/pin_session', methods=['POST'])
+def pin_session():
+    try:
+        data = request.json
+        session_id = data['session_id']
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Check current pinned count
+            cursor.execute('''SELECT COUNT(*) FROM sessions WHERE user_id = ? AND agent_id = ? AND pinned = 1''', 
+                          (user_data['user_id'], agent_data['agent_id']))
+            pinned_count = cursor.fetchone()[0]
+            
+            if pinned_count >= 3:
+                return jsonify({'error': 'Maximum 3 chats can be pinned'}), 400
+            
+            cursor.execute('''UPDATE sessions SET pinned = 1 WHERE session_id = ?''', (session_id,))
+            conn.commit()
+        
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/unpin_session', methods=['POST'])
+def unpin_session():
+    try:
+        data = request.json
+        session_id = data['session_id']
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''UPDATE sessions SET pinned = 0 WHERE session_id = ?''', (session_id,))
+            conn.commit()
+        
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/delete_session', methods=['POST'])
+def delete_session():
+    try:
+        data = request.json
+        session_id = data['session_id']
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Delete chat history for this session
+            cursor.execute('''DELETE FROM chat_history WHERE session_id = ?''', (session_id,))
+            
+            # Delete the session
+            cursor.execute('''DELETE FROM sessions WHERE session_id = ?''', (session_id,))
+            
+            conn.commit()
+        
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/clear_session', methods=['POST'])
+def clear_session():
+    try:
+        # Clear current session from Flask session
+        session.pop('current_session_id', None)
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/delete_agent', methods=['POST'])
+def delete_agent():
+    try:
+        data = request.json
+        agent_id = data['agent_id']
+        user_data = session.get('user_data')
+        
+        if not user_data:
+            return jsonify({'error': 'Session expired'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Delete all chat history for sessions of this agent
+            cursor.execute('''DELETE FROM chat_history WHERE session_id IN 
+                             (SELECT session_id FROM sessions WHERE agent_id = ?)''', (agent_id,))
+            
+            # Delete all sessions for this agent
+            cursor.execute('''DELETE FROM sessions WHERE agent_id = ?''', (agent_id,))
+            
+            # Delete the agent
+            cursor.execute('''DELETE FROM agent_details WHERE agent_id = ? AND user_id = ?''', 
+                          (agent_id, user_data['user_id']))
+            
+            conn.commit()
+        
+        return jsonify({'status': 'success'})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+if __name__ == '__main__':
+    app.run(debug=True, port=8003)
