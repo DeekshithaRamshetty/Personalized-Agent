@@ -711,41 +711,18 @@ function toggleSidebar() {
     }
 }
 
-function logout() {
+async function logout() {
     if (confirm('Are you sure you want to logout?')) {
-        // Clear all session data
-        userData = null;
-        agentData = null;
-        sessions = [];
-        currentSessionId = null;
-        sidebarCollapsed = false;
+        try {
+            await fetch('/logout_auth', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'}
+            });
+        } catch (error) {
+            console.error('Logout error:', error);
+        }
         
-        // Reset UI to initial state
-        document.getElementById('setupSection').style.display = 'flex';
-        document.getElementById('chatSection').style.display = 'none';
-        document.getElementById('sidebar').style.display = 'none';
-        document.querySelector('.header').style.display = 'block';
-        document.querySelector('.container').style.marginTop = '80px';
-        document.querySelector('.main-content').classList.remove('sidebar-open', 'sidebar-collapsed');
-        document.querySelector('.input-section').classList.remove('sidebar-collapsed', 'sidebar-hidden');
-        
-        // Reset form
-        document.getElementById('username').value = '';
-        document.getElementById('age').value = '';
-        document.getElementById('gender').value = '';
-        document.getElementById('agentName').value = '';
-        document.getElementById('agentCharacter').value = '';
-        document.getElementById('modelName').value = 'small';
-        
-        // Show initial step
-        showStep('usernameStep');
-        setStatus('Enter your name to get started');
-        
-        // Clear chat display
-        document.getElementById('chatDisplay').innerHTML = '';
-        document.getElementById('messageInput').value = '';
-        
-        // Reload page to ensure clean state
-        window.location.reload();
+        // Redirect to login page
+        window.location.href = '/';
     }
 }

@@ -41,10 +41,86 @@ def get_db_connection(db_path="DB/users.db", timeout=30):
 
 @app.route('/')
 def index():
+    if 'authenticated' not in session:
+        return render_template('auth.html')
     return render_template('index.html')
+
+@app.route('/login', methods=['POST'])
+def login():
+    try:
+        data = request.json
+        username = data.get('username')
+        password = data.get('password')
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''CREATE TABLE IF NOT EXISTS auth_users (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                username TEXT UNIQUE,
+                                password TEXT,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                            )''')
+            
+            cursor.execute('''SELECT id, username FROM auth_users WHERE username = ? AND password = ?''', 
+                          (username, password))
+            user = cursor.fetchone()
+            
+            if user:
+                session['authenticated'] = True
+                session['auth_user_id'] = user[0]
+                session['auth_username'] = user[1]
+                return jsonify({'status': 'success'})
+            else:
+                return jsonify({'error': 'Invalid credentials'}), 401
+                
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/register', methods=['POST'])
+def register():
+    try:
+        data = request.json
+        username = data.get('username')
+        password = data.get('password')
+        
+        if not username or not password:
+            return jsonify({'error': 'Username and password required'}), 400
+            
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''CREATE TABLE IF NOT EXISTS auth_users (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                username TEXT UNIQUE,
+                                password TEXT,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                            )''')
+            
+            try:
+                cursor.execute('''INSERT INTO auth_users (username, password) VALUES (?, ?)''', 
+                              (username, password))
+                conn.commit()
+                
+                session['authenticated'] = True
+                session['auth_user_id'] = cursor.lastrowid
+                session['auth_username'] = username
+                return jsonify({'status': 'success'})
+                
+            except sqlite3.IntegrityError:
+                return jsonify({'error': 'Username already exists'}), 400
+                
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/logout_auth', methods=['POST'])
+def logout_auth():
+    session.clear()
+    return jsonify({'status': 'success'})
 
 @app.route('/initialize', methods=['POST'])
 def initialize_agent():
+    if 'authenticated' not in session:
+        return jsonify({'error': 'Not authenticated'}), 401
+        
     try:
         data = request.json
         username = data.get('username')
@@ -142,11 +218,12 @@ def create_agent():
             'agent_character': data['agent_character'],
             'model_name': data['model_name']
         }
-        
+        user_data_for_agent= f"Name: {user_data['username']}, Age: {user_data['age']}"
+
         # Generate agent characteristics using the same prompt as in original
         prompt = f"""
         You are a persona/character generator, you will be provided with several parameters with which you need to develop a character.
-        User Persona : {user_data}
+        User Persona : {user_data_for_agent}
         Agent Persona : {agent_data}
 
         Instructions:
@@ -394,11 +471,8 @@ def chat():
                 'session_id': session_id
             })
         
-        # Get chat history
-        with get_db_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute('''SELECT role, message FROM chat_history WHERE session_id = ? ORDER BY timestamp''', (session_id,))
-            chat_history = [{'role': row[0], 'message': row[1]} for row in cursor.fetchall()]
+        # Check if summarization is needed and get optimized context
+        history_context = get_chat_context(session_id, user_id, agent_id)
         
         # Prepare characteristics with flattening
         try:
@@ -415,13 +489,6 @@ def chat():
                 flat_characteristics.append(item)
         
         characteristics_str = "\n        ".join(map(str, flat_characteristics))
-        
-        # Build context
-        history_context = ""
-        if len(chat_history) > 1:
-            history_context = "\n\nPrevious conversation context:\n"
-            for msg in chat_history[:-1]:
-                history_context += f"{msg['role'].title()}: {msg['message']}\n"
         
         prompt = f"""
     You are a helpful assistant with the name {agent_data['agent_username']}
@@ -459,6 +526,9 @@ def chat():
             cursor.execute('''UPDATE chat_history SET composite_id = ?, _id = ? WHERE id = ?''',
                           (composite_id, composite_id, record_id))
             conn.commit()
+            
+            # Check if summarization is needed after bot response
+            check_and_summarize(session_id, user_id, agent_id, agent_data['model_name'])
         
         return jsonify({
             'response': response,
@@ -705,9 +775,140 @@ def get_agents():
                 'total_agents': total_agents,
                 'has_more': page < total_pages
             })
-            
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+def check_and_summarize(session_id, user_id, agent_id, model_name):
+    """Check if summarization is needed and trigger it every 10 messages"""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Create chat_summary table if not exists
+        cursor.execute('''CREATE TABLE IF NOT EXISTS chat_summary (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            session_id INTEGER,
+                            user_id INTEGER,
+                            agent_id INTEGER,
+                            summary TEXT,
+                            last_message_id INTEGER,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )''')
+        
+        # Count total messages in this session
+        cursor.execute('''SELECT COUNT(*) FROM chat_history WHERE session_id = ?''', (session_id,))
+        total_messages = cursor.fetchone()[0]
+        
+        # Check if we need to summarize (every 10 messages)
+        if total_messages % 10 == 0:
+            summarize_chat(session_id, user_id, agent_id, model_name)
+
+def summarize_chat(session_id, user_id, agent_id, model_name):
+    """Summarize new messages that haven't been summarized yet"""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Get the last message ID that was summarized
+        cursor.execute('''SELECT MAX(last_message_id) FROM chat_summary WHERE session_id = ?''', (session_id,))
+        result = cursor.fetchone()
+        last_summarized_id = result[0] if result[0] else 0
+        
+        # Fetch new messages that haven't been summarized
+        cursor.execute('''SELECT id, role, message FROM chat_history 
+                         WHERE session_id = ? AND id > ? 
+                         ORDER BY timestamp''', (session_id, last_summarized_id))
+        new_messages = cursor.fetchall()
+        
+        if not new_messages:
+            return
+        
+        # Build conversation block for summarization
+        conversation_block = ""
+        for msg_id, role, message in new_messages:
+            role_name = "User" if role == "user" else "Bot"
+            conversation_block += f"{role_name}: {message}\n"
+        
+        # Generate summary using LLM
+        summary_prompt = f"""Summarize the following conversation in 2-3 lines maximum. Focus on key topics and important information:
+
+{conversation_block}
+
+Summary:"""
+        
+        try:
+            summary = get_agent_response(summary_prompt, model_name)
+            # Clean up summary (remove extra whitespace, limit length)
+            summary = ' '.join(summary.split())[:500]  # Max 500 chars
+            
+            # Store summary in database
+            last_message_id = new_messages[-1][0]  # ID of the last message
+            cursor.execute('''INSERT INTO chat_summary (session_id, user_id, agent_id, summary, last_message_id) 
+                             VALUES (?, ?, ?, ?, ?)''',
+                          (session_id, user_id, agent_id, summary, last_message_id))
+            conn.commit()
+            
+        except Exception as e:
+            print(f"Error generating summary: {e}")
+
+def get_chat_context(session_id, user_id, agent_id):
+    """Get optimized chat context using summaries + recent messages"""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Create chat_summary table if not exists
+        cursor.execute('''CREATE TABLE IF NOT EXISTS chat_summary (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            session_id INTEGER,
+                            user_id INTEGER,
+                            agent_id INTEGER,
+                            summary TEXT,
+                            last_message_id INTEGER,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )''')
+        
+        context = ""
+        
+        # Get all summaries for this session
+        cursor.execute('''SELECT summary FROM chat_summary 
+                         WHERE session_id = ? 
+                         ORDER BY created_at''', (session_id,))
+        summaries = cursor.fetchall()
+        
+        # Add summaries to context
+        if summaries:
+            context += "\n\nPrevious conversation summary:\n"
+            for summary in summaries:
+                context += f"- {summary[0]}\n"
+        
+        # Get recent messages (last 6 messages)
+        cursor.execute('''SELECT role, message FROM chat_history 
+                         WHERE session_id = ? 
+                         ORDER BY timestamp DESC 
+                         LIMIT 6''', (session_id,))
+        recent_messages = cursor.fetchall()
+        recent_messages.reverse()  # Put in chronological order
+        
+        # Add recent messages to context
+        if recent_messages:
+            context += "\n\nRecent conversation:\n"
+            for role, message in recent_messages:
+                context += f"{role.title()}: {message}\n"
+        
+        return context
+
+# Agent emojis mapping
+AGENT_EMOJIS = {
+    'fitness': '🏋️♀️', 'health': '🏥', 'study': '📚', 'tutor': '👨‍🏫', 'teacher': '👩‍🏫',
+    'cook': '👨‍🍳', 'chef': '👩‍🍳', 'travel': '✈️', 'music': '🎵', 'art': '🎨',
+    'tech': '💻', 'code': '👨‍💻', 'business': '💼', 'finance': '💰', 'game': '🎮'
+}
+
+def get_agent_emoji(agent_name, agent_character):
+    """Get appropriate emoji for agent based on name and character"""
+    text = f"{agent_name} {agent_character}".lower()
+    for keyword, emoji in AGENT_EMOJIS.items():
+        if keyword in text:
+            return emoji
+    return '🤖'  # Default emoji
 
 if __name__ == '__main__':
     app.run(debug=True, port=8003)

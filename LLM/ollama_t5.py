@@ -1,7 +1,12 @@
 # ollama_client.py
 import requests
+import os
+from dotenv import load_dotenv
 from pydantic import BaseModel
 from typing import List
+
+# Load environment variables
+load_dotenv()
 
 
 # Define schema
@@ -23,8 +28,7 @@ def get_agent_character(prompt: str, model: str = None) -> Agent_Char:
     if model==None:
         model = "llama3.2:3b"
     
-    #url = "http://54.245.235.198:8001/ollama_call"
-    url = "http://54.245.235.198:8002/ollama_call"
+    url = os.getenv('OLLAMA_URL', 'http://54.245.235.198:8002/ollama_call')
     print("r555555555555555555555555555555555555555555555555555555555555555555555555555")
     print(model)
     print("r555555555555555555555555555555555555555555555555555555555555555555555555555")
@@ -61,8 +65,7 @@ def get_agent_response(prompt: str, model: str = None) -> str:
         model = "llama3.1:8b"
     if model==None:
         model = "llama3.2:3b"
-    #url = "http://54.245.235.198:8001/ollama_call"
-    url = "http://54.245.235.198:8002/ollama_call"
+    url = os.getenv('OLLAMA_URL', 'http://54.245.235.198:8002/ollama_call')
     print("r555555555555555555555555555555555555555555555555555555555555555555555555555")
     print(model)
     print("r555555555555555555555555555555555555555555555555555555555555555555555555555")
