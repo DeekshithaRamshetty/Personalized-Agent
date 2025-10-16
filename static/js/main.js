@@ -3,6 +3,7 @@ let agentData = null;
 let sessions = [];
 let currentSessionId = null;
 let sidebarOpen = true;
+let isWaitingForResponse = false;
 
 function setStatus(message) {
     document.getElementById('status').textContent = message;
@@ -250,14 +251,24 @@ function startChat() {
     document.getElementById('chatSection').style.display = 'flex';
     const sidebar = document.getElementById('sidebar');
     sidebar.style.display = 'block';
-    sidebar.classList.add('show');
     document.querySelector('.header').style.display = 'none';
     document.querySelector('.container').style.marginTop = '0';
     
-    // Initialize sidebar in expanded state
+    // Initialize sidebar based on screen size
     const mainContent = document.querySelector('.main-content');
     const inputSection = document.querySelector('.input-section');
-    mainContent.classList.add('sidebar-open');
+    const isMobile = window.innerWidth <= 768;
+    
+    if (isMobile) {
+        // Mobile layout - sidebar hidden by default
+        sidebar.classList.remove('show');
+        mainContent.classList.remove('sidebar-open', 'sidebar-collapsed');
+        inputSection.classList.remove('sidebar-collapsed', 'sidebar-hidden');
+    } else {
+        // Desktop layout - sidebar open by default
+        sidebar.classList.add('show');
+        mainContent.classList.add('sidebar-open');
+    }
     
     document.getElementById('agentNameDisplay').textContent = agentData.agent_username;
     const displayName = userData.username.length > 12 ? userData.username.substring(0, 12) + '...' : userData.username;
@@ -274,10 +285,13 @@ function startChat() {
     loadSessions();
 }
 
-function addMessage(sender, message) {
+function addMessage(sender, message, messageId = null) {
     const chatDisplay = document.getElementById('chatDisplay');
     const messageDiv = document.createElement('div');
     messageDiv.className = `message ${sender}`;
+    if (messageId) {
+        messageDiv.setAttribute('data-message-id', messageId);
+    }
     
     const senderDiv = document.createElement('div');
     senderDiv.className = 'message-sender';
@@ -297,9 +311,16 @@ function addMessage(sender, message) {
 
 async function sendMessage() {
     const messageInput = document.getElementById('messageInput');
+    const sendBtn = document.querySelector('.send-btn');
     const message = messageInput.value.trim();
     
-    if (!message) return;
+    if (!message || isWaitingForResponse) return;
+    
+    // Disable input and button
+    isWaitingForResponse = true;
+    messageInput.disabled = true;
+    sendBtn.disabled = true;
+    messageInput.placeholder = 'Waiting for response...';
     
     messageInput.value = '';
     addMessage('user', message);
@@ -335,11 +356,18 @@ async function sendMessage() {
         const chatDisplay = document.getElementById('chatDisplay');
         chatDisplay.removeChild(chatDisplay.lastChild);
         addMessage('system', 'Error: ' + error.message);
+    } finally {
+        // Re-enable input and button
+        isWaitingForResponse = false;
+        messageInput.disabled = false;
+        sendBtn.disabled = false;
+        messageInput.placeholder = 'Type your message...';
+        messageInput.focus();
     }
 }
 
 function handleKeyPress(event) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !isWaitingForResponse) {
         event.preventDefault();
         sendMessage();
     }
@@ -355,6 +383,9 @@ async function loadSessions() {
         }
     } catch (error) {
         console.error('Error loading sessions:', error);
+        // Show error in sidebar
+        const sessionList = document.getElementById('sessionList');
+        sessionList.innerHTML = '<div class="error-message">Error loading conversations</div>';
     }
 }
 
@@ -373,8 +404,8 @@ function displaySessions(filteredSessions = null) {
         
         const textSpan = document.createElement('span');
         const pinnedIcon = session.pinned ? '📌 ' : '';
-        textSpan.textContent = pinnedIcon + (session.preview || session.session_name);
-        textSpan.onclick = () => loadSession(session.session_id);
+        textSpan.textContent = pinnedIcon + session.session_name;
+        textSpan.onclick = () => loadConversation(session.session_id);
         textSpan.style.cursor = 'pointer';
         textSpan.style.flex = '1';
         
@@ -397,6 +428,9 @@ function displaySessions(filteredSessions = null) {
 }
 
 function filterSessions() {
+    // Don't filter if in global search mode
+    if (isSearchMode) return;
+    
     const searchTerm = document.getElementById('searchInput').value.toLowerCase();
     
     if (!searchTerm) {
@@ -405,7 +439,7 @@ function filterSessions() {
     }
     
     const filteredSessions = sessions.filter(session => {
-        const sessionName = (session.preview || session.session_name).toLowerCase();
+        const sessionName = session.session_name.toLowerCase();
         return sessionName.includes(searchTerm);
     });
     
@@ -560,28 +594,77 @@ async function deleteSession(session) {
     }
 }
 
-async function loadSession(sessionId) {
-    try {
-        const response = await fetch('/load_session', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({session_id: sessionId})
-        });
+async function loadConversation(sessionId) {
+    return loadConversationWithMessage(sessionId, null);
+}
 
+async function loadConversationWithMessage(sessionId, targetMessageId = null) {
+    // Show loading state
+    const chatDisplay = document.getElementById('chatDisplay');
+    chatDisplay.innerHTML = '<div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading conversation...</div>';
+    
+    try {
+        const response = await fetch(`/conversation/${sessionId}`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        
         const data = await response.json();
-        if (data.history) {
-            currentSessionId = sessionId;
-            document.getElementById('chatDisplay').innerHTML = '';
-            
-            data.history.forEach(msg => {
-                addMessage(msg.role, msg.message);
+        
+        // Clear loading and display messages
+        chatDisplay.innerHTML = '';
+        currentSessionId = sessionId;
+        
+        if (data.messages && data.messages.length > 0) {
+            data.messages.forEach(msg => {
+                addMessage(msg.role, msg.message, msg.id);
             });
             
-            displaySessions();
+            // Scroll to specific message if provided
+            if (targetMessageId) {
+                setTimeout(() => scrollToMessage(targetMessageId), 100);
+            }
+        } else {
+            addMessage('system', 'No messages in this conversation.');
         }
+        
+        // Update session display
+        displaySessions();
+        
     } catch (error) {
-        console.error('Error loading session:', error);
+        chatDisplay.innerHTML = '<div class="error-message"><i class="fas fa-exclamation-triangle"></i> Error loading conversation. Please try again.</div>';
+        console.error('Error loading conversation:', error);
     }
+}
+
+function scrollToMessage(messageId) {
+    const targetMessage = document.querySelector(`[data-message-id="${messageId}"]`);
+    if (targetMessage) {
+        // Remove any existing highlights
+        document.querySelectorAll('.message.search-highlight').forEach(msg => {
+            msg.classList.remove('search-highlight');
+        });
+        
+        // Add highlight to target message
+        targetMessage.classList.add('search-highlight');
+        
+        // Scroll to message
+        targetMessage.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center'
+        });
+        
+        // Remove highlight after 3 seconds
+        setTimeout(() => {
+            targetMessage.classList.remove('search-highlight');
+        }, 3000);
+    }
+}
+
+// Keep the old loadSession for backward compatibility
+async function loadSession(sessionId) {
+    return loadConversation(sessionId);
 }
 
 async function startNewChat() {
@@ -690,26 +773,76 @@ function toggleSidebar() {
     const inputSection = document.querySelector('.input-section');
     const toggleBtn = document.querySelector('.sidebar-toggle-btn i');
     
-    sidebarCollapsed = !sidebarCollapsed;
+    // Check if mobile
+    const isMobile = window.innerWidth <= 768;
     
-    if (sidebarCollapsed) {
-        // Collapse sidebar
-        sidebar.classList.add('collapsed');
-        mainContent.classList.remove('sidebar-open');
-        mainContent.classList.add('sidebar-collapsed');
-        inputSection.classList.add('sidebar-collapsed');
-        inputSection.classList.remove('sidebar-hidden');
-        toggleBtn.className = 'fas fa-chevron-right';
+    if (isMobile) {
+        // Mobile sidebar toggle
+        if (sidebar.classList.contains('show')) {
+            sidebar.classList.remove('show');
+        } else {
+            sidebar.classList.add('show');
+        }
     } else {
-        // Expand sidebar
-        sidebar.classList.remove('collapsed');
-        mainContent.classList.add('sidebar-open');
-        mainContent.classList.remove('sidebar-collapsed');
-        inputSection.classList.remove('sidebar-collapsed');
-        inputSection.classList.remove('sidebar-hidden');
-        toggleBtn.className = 'fas fa-bars';
+        // Desktop sidebar toggle
+        sidebarCollapsed = !sidebarCollapsed;
+        
+        if (sidebarCollapsed) {
+            sidebar.classList.add('collapsed');
+            mainContent.classList.remove('sidebar-open');
+            mainContent.classList.add('sidebar-collapsed');
+            inputSection.classList.add('sidebar-collapsed');
+            inputSection.classList.remove('sidebar-hidden');
+            toggleBtn.className = 'fas fa-chevron-right';
+        } else {
+            sidebar.classList.remove('collapsed');
+            mainContent.classList.add('sidebar-open');
+            mainContent.classList.remove('sidebar-collapsed');
+            inputSection.classList.remove('sidebar-collapsed');
+            inputSection.classList.remove('sidebar-hidden');
+            toggleBtn.className = 'fas fa-bars';
+        }
     }
 }
+
+// Close mobile sidebar when clicking outside
+document.addEventListener('click', function(event) {
+    const sidebar = document.getElementById('sidebar');
+    const toggleBtn = document.querySelector('.sidebar-toggle-btn');
+    const isMobile = window.innerWidth <= 768;
+    
+    if (isMobile && sidebar && sidebar.classList.contains('show')) {
+        if (!sidebar.contains(event.target) && !toggleBtn.contains(event.target)) {
+            sidebar.classList.remove('show');
+        }
+    }
+});
+
+// Handle window resize to adjust sidebar behavior
+window.addEventListener('resize', function() {
+    const sidebar = document.getElementById('sidebar');
+    const mainContent = document.querySelector('.main-content');
+    const inputSection = document.querySelector('.input-section');
+    const isMobile = window.innerWidth <= 768;
+    
+    if (sidebar && mainContent && inputSection) {
+        if (isMobile) {
+            // Switch to mobile layout
+            sidebar.classList.remove('collapsed');
+            mainContent.classList.remove('sidebar-open', 'sidebar-collapsed');
+            inputSection.classList.remove('sidebar-collapsed', 'sidebar-hidden');
+            sidebarCollapsed = false;
+        } else {
+            // Switch to desktop layout
+            sidebar.classList.remove('show');
+            if (!sidebarCollapsed) {
+                mainContent.classList.add('sidebar-open');
+                mainContent.classList.remove('sidebar-collapsed');
+                inputSection.classList.remove('sidebar-collapsed');
+            }
+        }
+    }
+});
 
 async function logout() {
     if (confirm('Are you sure you want to logout?')) {
@@ -724,5 +857,123 @@ async function logout() {
         
         // Redirect to login page
         window.location.href = '/';
+    }
+}
+
+// Global search functionality
+let searchResults = [];
+let isSearchMode = false;
+
+async function performGlobalSearch() {
+    const searchInput = document.getElementById('globalSearchInput');
+    if (!searchInput) {
+        console.error('Global search input not found');
+        return;
+    }
+    
+    const query = searchInput.value.trim();
+    
+    if (query.length < 2) {
+        if (query.length === 0) {
+            clearGlobalSearch();
+        }
+        return;
+    }
+    
+    try {
+        const response = await fetch('/search', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({query: query})
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            searchResults = data.matches;
+            displaySearchResults(data.matches, query);
+            isSearchMode = true;
+        } else {
+            console.error('Search error:', data.error);
+        }
+    } catch (error) {
+        console.error('Search error:', error);
+    }
+}
+
+function displaySearchResults(matches, query) {
+    const sessionList = document.getElementById('sessionList');
+    sessionList.innerHTML = '';
+    
+    if (matches.length === 0) {
+        sessionList.innerHTML = '<div class="no-results">No messages found</div>';
+        return;
+    }
+    
+    // Add search header
+    const header = document.createElement('div');
+    header.className = 'search-header';
+    header.innerHTML = `
+        <div class="search-results-title">${matches.length} message${matches.length > 1 ? 's' : ''} found</div>
+        <button class="clear-search-btn" onclick="clearGlobalSearch()">
+            <i class="fas fa-times"></i>
+        </button>
+    `;
+    sessionList.appendChild(header);
+    
+    matches.forEach((match, index) => {
+        const div = document.createElement('div');
+        div.className = 'search-result-item';
+        
+        // Highlight matching text in message
+        const highlightedMessage = highlightText(match.message.substring(0, 120), query);
+        
+        // Format timestamp
+        const date = new Date(match.timestamp);
+        const timeStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        
+        div.innerHTML = `
+            <div class="search-result-header" onclick="loadConversationWithMessage(${match.session_id}, ${match.message_id})">
+                <div class="search-result-title">${match.session_name}</div>
+                <div class="search-result-role">${match.role === 'user' ? 'You' : 'Agent'}</div>
+            </div>
+            <div class="search-result-preview">${highlightedMessage}...</div>
+            <div class="search-result-time">${timeStr}</div>
+        `;
+        
+        sessionList.appendChild(div);
+    });
+}
+
+function highlightText(text, query) {
+    const regex = new RegExp(`(${query})`, 'gi');
+    return text.replace(regex, '<mark>$1</mark>');
+}
+
+function clearGlobalSearch() {
+    const searchInput = document.getElementById('globalSearchInput');
+    if (searchInput) {
+        searchInput.value = '';
+    }
+    isSearchMode = false;
+    searchResults = [];
+    displaySessions(); // Show normal sessions
+}
+
+function toggleGlobalSearch() {
+    const searchContainer = document.getElementById('globalSearchContainer');
+    const searchInput = document.getElementById('globalSearchInput');
+    
+    if (!searchContainer || !searchInput) {
+        console.error('Search elements not found');
+        return;
+    }
+    
+    if (searchContainer.style.display === 'none' || !searchContainer.style.display) {
+        searchContainer.style.display = 'block';
+        setTimeout(() => searchInput.focus(), 100);
+    } else {
+        searchContainer.style.display = 'none';
+        clearGlobalSearch();
     }
 }

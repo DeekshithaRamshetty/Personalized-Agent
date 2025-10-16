@@ -359,6 +359,8 @@ body {
     justify-content: space-between;
     align-items: center;
     font-size: 14px;
+    position: relative;
+    border-left: 3px solid transparent;
 }
 
 .session-item:hover {
@@ -369,6 +371,7 @@ body {
     background-color: #e3f2fd;
     color: #1976d2;
     font-weight: 500;
+    border-left: 3px solid #1976d2;
 }
 
 .session-item.active button {
@@ -418,6 +421,10 @@ body {
     outline: none;
     border-color: #6a11cb;
     box-shadow: 0 0 0 2px rgba(106, 17, 203, 0.1);
+}
+
+.search-input::placeholder {
+    color: #adb5bd;
 }
 
 .sessions-container {
@@ -670,8 +677,8 @@ body {
 }
 
 .message.highlight {
-    background-color: #fff3cd !important;
-    border: 2px solid #ffc107 !important;
+    background-color: #86b5ea !important;
+    border: 2px solid #f05e24 !important;
 }
 
 .message.agent {
@@ -940,4 +947,160 @@ body {
 .menu-item.pin:hover {
     background: #fffbeb;
     color: #d97706;
+}
+
+/* Loading and Error States */
+.loading-spinner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+    color: var(--text-light);
+    font-size: 16px;
+    gap: 10px;
+}
+
+.loading-spinner i {
+    font-size: 20px;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.error-message {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+    color: #dc3545;
+    font-size: 16px;
+    gap: 10px;
+    text-align: center;
+}
+
+.error-message i {
+    font-size: 20px;
+}
+
+/* Conversation loading states in sidebar */
+.sessions-container .error-message {
+    padding: 20px;
+    font-size: 14px;
+    color: #dc3545;
+    text-align: center;
+}
+
+/* Global Search Styles */
+.global-search-container {
+    margin: 0 20px 15px;
+    border-top: 1px solid #e9ecef;
+    padding-top: 15px;
+}
+
+.global-search-input {
+    width: 100%;
+    padding: 10px 15px;
+    border: 2px solid #6a11cb;
+    border-radius: 10px;
+    font-size: 14px;
+    background: #f8f9ff;
+    color: #333;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.global-search-input:focus {
+    outline: none;
+    border-color: #5a0db8;
+    box-shadow: 0 0 0 2px rgba(106, 17, 203, 0.2);
+}
+
+.search-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid #e9ecef;
+    margin-bottom: 10px;
+}
+
+.search-results-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #6a11cb;
+}
+
+.clear-search-btn {
+    background: none;
+    border: none;
+    color: #6c757d;
+    cursor: pointer;
+    padding: 5px;
+    border-radius: 4px;
+    transition: all 0.2s;
+}
+
+.clear-search-btn:hover {
+    background: #f8f9fa;
+    color: #dc3545;
+}
+
+.search-result-item {
+    padding: 12px;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    border: 1px solid #e9ecef;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: white;
+}
+
+.search-result-item:hover {
+    border-color: #6a11cb;
+    box-shadow: 0 2px 8px rgba(106, 17, 203, 0.1);
+}
+
+.search-result-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+}
+
+.search-result-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: #333;
+}
+
+.search-result-count {
+    font-size: 11px;
+    color: #6c757d;
+    background: #f8f9fa;
+    padding: 2px 6px;
+    border-radius: 10px;
+}
+
+.search-result-preview {
+    font-size: 12px;
+    color: #6c757d;
+    line-height: 1.4;
+}
+
+.no-results {
+    text-align: center;
+    padding: 20px;
+    color: #6c757d;
+    font-style: italic;
+}
+
+/* Highlight matching text */
+mark {
+    background: #fff3cd;
+    color: #856404;
+    padding: 1px 2px;
+    border-radius: 2px;
 }

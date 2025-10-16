@@ -578,10 +578,7 @@ def get_sessions():
                 cursor.execute('''ALTER TABLE sessions ADD COLUMN pinned INTEGER DEFAULT 0''')
                 conn.commit()
             
-            cursor.execute('''SELECT s.session_id, s.session_name, s.created_at, s.pinned,
-                                     (SELECT ch.message FROM chat_history ch 
-                                      WHERE ch.session_id = s.session_id AND ch.role = 'user' 
-                                      ORDER BY ch.timestamp LIMIT 1) as first_message
+            cursor.execute('''SELECT s.session_id, s.session_name, s.created_at, s.pinned
                               FROM sessions s
                               WHERE s.user_id = ? AND s.agent_id = ? 
                               ORDER BY s.pinned DESC, s.created_at DESC LIMIT 10''', 
@@ -593,9 +590,51 @@ def get_sessions():
                     'session_id': s[0], 
                     'session_name': s[1], 
                     'created_at': s[2],
-                    'pinned': bool(s[3]),
-                    'preview': s[1]
+                    'pinned': bool(s[3])
                 } for s in sessions]
+            })
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/conversation/<int:session_id>')
+def get_conversation(session_id):
+    try:
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Not authenticated'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Verify session belongs to current user/agent
+            cursor.execute('''SELECT session_name FROM sessions 
+                             WHERE session_id = ? AND user_id = ? AND agent_id = ?''', 
+                          (session_id, user_data['user_id'], agent_data['agent_id']))
+            session_info = cursor.fetchone()
+            
+            if not session_info:
+                return jsonify({'error': 'Session not found'}), 404
+            
+            # Set current session ID in Flask session
+            session['current_session_id'] = session_id
+            
+            # Get conversation messages
+            cursor.execute('''SELECT id, role, message, timestamp FROM chat_history 
+                             WHERE session_id = ? ORDER BY timestamp''', (session_id,))
+            messages = cursor.fetchall()
+            
+            return jsonify({
+                'session_id': session_id,
+                'session_name': session_info[0],
+                'messages': [{
+                    'id': msg[0],
+                    'role': msg[1], 
+                    'message': msg[2], 
+                    'timestamp': msg[3]
+                } for msg in messages]
             })
         
     except Exception as e:
@@ -610,8 +649,25 @@ def load_session():
         # Update current session
         session['current_session_id'] = session_id
         
+        # Use the new conversation endpoint logic
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Not authenticated'}), 401
+        
         with get_db_connection() as conn:
             cursor = conn.cursor()
+            
+            # Verify session belongs to current user/agent
+            cursor.execute('''SELECT session_name FROM sessions 
+                             WHERE session_id = ? AND user_id = ? AND agent_id = ?''', 
+                          (session_id, user_data['user_id'], agent_data['agent_id']))
+            session_info = cursor.fetchone()
+            
+            if not session_info:
+                return jsonify({'error': 'Session not found'}), 404
+            
             cursor.execute('''SELECT role, message FROM chat_history WHERE session_id = ? ORDER BY timestamp''', (session_id,))
             history = [{'role': row[0], 'message': row[1]} for row in cursor.fetchall()]
         
@@ -708,6 +764,66 @@ def clear_session():
         # Clear current session from Flask session
         session.pop('current_session_id', None)
         return jsonify({'status': 'success'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/search', methods=['POST'])
+def search_conversations():
+    try:
+        data = request.json
+        query = data.get('query', '').strip()
+        
+        if not query or len(query) < 2:
+            return jsonify({'error': 'Search query must be at least 2 characters'}), 400
+        
+        user_data = session.get('user_data')
+        agent_data = session.get('agent_data')
+        
+        if not user_data or not agent_data:
+            return jsonify({'error': 'Not authenticated'}), 401
+        
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Search in messages and session names
+            search_query = f"%{query}%"
+            cursor.execute('''
+                SELECT DISTINCT 
+                    s.session_id, 
+                    s.session_name, 
+                    s.created_at,
+                    ch.id,
+                    ch.role,
+                    ch.message,
+                    ch.timestamp
+                FROM sessions s
+                JOIN chat_history ch ON s.session_id = ch.session_id
+                WHERE s.user_id = ? AND s.agent_id = ? 
+                AND (ch.message LIKE ? OR s.session_name LIKE ?)
+                ORDER BY ch.timestamp DESC
+                LIMIT 50
+            ''', (user_data['user_id'], agent_data['agent_id'], search_query, search_query))
+            
+            results = cursor.fetchall()
+            
+            # Return individual message matches
+            matches = []
+            for result in results:
+                matches.append({
+                    'session_id': result[0],
+                    'session_name': result[1],
+                    'created_at': result[2],
+                    'message_id': result[3],
+                    'role': result[4],
+                    'message': result[5],
+                    'timestamp': result[6]
+                })
+            
+            return jsonify({
+                'matches': matches,
+                'total': len(matches)
+            })
+        
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

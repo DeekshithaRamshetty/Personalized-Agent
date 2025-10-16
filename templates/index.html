@@ -28,6 +28,9 @@
                 <div class="search-container">
                     <input type="text" class="search-input" id="searchInput" placeholder="Search conversations..." oninput="filterSessions()">
                 </div>
+                <div class="global-search-container" id="globalSearchContainer" style="display: none;">
+                    <input type="text" class="global-search-input" id="globalSearchInput" placeholder="Search all messages..." autocomplete="off" oninput="performGlobalSearch()" onkeyup="performGlobalSearch()">
+                </div>
                 <div class="sessions-container">
                     <h3>Conversations</h3>
                     <div id="sessionList"></div>
@@ -159,7 +162,8 @@
                         </div>
                     </div>
                     <div class="chat-actions">
-                        <button class="chat-action-btn" onclick="toggleChatSearch()"><i class="fas fa-search"></i></button>
+                        <button class="chat-action-btn" onclick="toggleGlobalSearch()" title="Search all conversations"><i class="fas fa-search"></i></button>
+                        <button class="chat-action-btn" onclick="toggleChatSearch()" title="Search current chat"><i class="fas fa-search-plus"></i></button>
                         <button class="chat-action-btn"><i class="fas fa-ellipsis-v"></i></button>
                     </div>
                 </div>
